@@ -40,7 +40,7 @@ flowchart TD
     Payer --> Check
     Supervisor --> Check
 
-    Check -- "No (Denials or Open Gaps Exist)" --> |"Turn 2+ Feedback (Da Vinci Codes & eCQM Citations)"| Provider
+    Check -- "No: Denials or Open Gaps Exist<br/>Turn 2+ Feedback (Da Vinci Codes & eCQM Citations)" --> Provider
     Check -- "Yes (or Max Turns Reached)" --> Report
 ```
 
