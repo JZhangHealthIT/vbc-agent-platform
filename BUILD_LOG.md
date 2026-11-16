@@ -27,6 +27,24 @@
 - **Files Changed:** `main.py`, `prompts.py`, `simulation_report.md`, `BUILD_LOG.md`
 - **Summary:** Updated `SUPERVISOR_SYSTEM_PROMPT` in `prompts.py` to require that `quality_compliance_score` strictly reflect met vs open measures; updated `main.py` to filter strictly for unaddressed/omitted/violated gaps, eliminate the convergence loophole, and enforce `denied_items_count == 0 and open_gaps_count == 0`; executed full simulation verifying clean terminal output and regenerated `simulation_report.md`.
 ---
+## [Step 7: Comprehensive System Architecture Specification]
+- **User Prompt:** Create `architecture_design.md` detailing the architectural design, regulatory standards alignment, agent personas, formal negotiation mathematics, data schemas, and future roadmap.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Created `architecture_design.md` defining the end-to-end architectural specification of the Multi-Agent VBC Simulation Platform, incorporating ONC HTI-1/HTI-2 Criteria, HL7 FHIR Da Vinci PAS/DEQM protocols, state machine convergence mathematics, strict JSON schemas, and MCP scaling roadmap. Verified document completeness and Mermaid rendering syntax.
+---
+## [Step 8: Execution Traceability & Local Persistence Architecture]
+- **User Prompt:** Inspect `architecture_design.md` and append Section 6 detailing Execution Traceability, Local Persistence & Scientific Reproducibility Architecture, including publication lineage metadata, WSL2 dual-layer persistence (SQLite WAL + JSONL/Parquet), step-level trace JSON schema, and Mermaid data pipeline.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Added Section 6 to `architecture_design.md` specifying deterministic lineage metadata fields for scientific replication (e.g. for npj Digital Medicine), WSL2-optimized dual-layer persistence (SQLite WAL via SQLAlchemy repository adapter and real-time append-only JSONL streaming with post-run Parquet export), a Mermaid persistence data flow, and formal step-level tool trace JSON schema while renumbering subsequent sections. Verified section continuity and schema validity.
+---
+## [Step 9: Containerized Reproducibility (Docker) & Persistence Architecture]
+- **User Prompt:** Inspect `architecture_design.md` (strictly preserving Sections 1-5) and write comprehensive Section 6: Execution Traceability, Local Persistence & Containerized Reproducibility (Docker) incorporating deterministic lineage metadata, dual-layer local persistence (SQLite WAL + JSONL/Parquet), Docker runtime blueprint, service orchestration with volume mounts, step-level trace JSON schema, and Mermaid data flow.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Updated `architecture_design.md` with Section 6 establishing deterministic scientific reproducibility (for npj Digital Medicine evaluation), SQLite WAL / PostgreSQL repository patterns, real-time JSONL trace streaming with post-run Parquet exports, a Docker containerization blueprint (Dockerfile, docker-compose.yml, volume mounts, and CLI commands), and step trace JSON schema. Verified document integrity and Mermaid syntax.
+---
+
+
+
 
 
 
