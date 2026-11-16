@@ -78,13 +78,13 @@ sequenceDiagram
         Payer-->>Engine: Adjudication Verdicts (APPROVED, MODIFIED, DENIED with Da Vinci Codes)
         Provider->>Supervisor: Submit Care Plan & Addressed eCQMs
         Supervisor-->>Engine: Open Quality Gaps, Quality Score %, Performance Tier
-        
+
         Engine->>Engine: Convergence Check (Denied Items == 0 AND Open Gaps == 0)
         alt Converged (Clean Approval + 100% Quality)
             Engine-->>Provider: Early Termination: Consensus Reached
         else Unconverged (Turn < Max Turns)
             Engine->>Provider: Turn 2+ Revision Feedback (Da Vinci Denials + eCQM Citations)
-            note over Provider: Execute Turn 2+ Revision Protocol:<br/>Drop denied orders or downcode;<br/>Incorporate missing eCQM interventions.
+            Note over Provider: Execute Turn 2+ Revision Protocol:<br/>Drop denied orders or downcode,<br/>Incorporate missing eCQM interventions.
         end
     end
     Engine->>Engine: Generate Comparative Analytics & Dynamic Mermaid Sequence
