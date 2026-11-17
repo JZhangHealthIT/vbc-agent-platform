@@ -533,11 +533,19 @@ where:
 - $\mathcal{Q}_t$: CMS supervisor audit evaluating eCQM measures $\mathcal{G} = \{g_1, \dots, g_k\}$ with statuses $v(g_j) \in \{\text{MET}, \text{OMITTED}, \text{VIOLATED}\}$.
 
 ### 7.2 Convergence Criterion
-The negotiation terminates at turn $t^* \le T_{max}$ if and only if both claims adjudication and clinical quality reach complete consensus:
-$$\text{Convergence}(S_t) \iff \left( \sum_{o \in \mathcal{O}_t} \mathbb{I}[s(o) = \text{DENIED}] = 0 \right) \bigwedge \left( \sum_{g \in \mathcal{G}} \mathbb{I}[v(g) \in \{\text{OMITTED}, \text{VIOLATED}, \text{OPEN}\}] = 0 \right)$$
 
-If convergence fails and $t < T_{max}$, the engine generates a structured revision payload:
-$$\mathcal{R}_{t+1} = \left\{ \text{Denied Orders}: \{ (o, c(o)) \mid s(o) = \text{DENIED} \}, \; \text{Open Quality Gaps}: \{ g \mid v(g) \ne \text{MET} \} \right\}$$
+The negotiation terminates at turn $t^* \le T_{\max}$ if and only if both claims adjudication and clinical quality reach complete consensus:
+
+$$
+\text{Convergence}(S_t) \iff \left( \sum_{o \in \mathcal{O}_t} \mathbb{I}[s(o) = \text{DENIED}] = 0 \right) \bigwedge \left( \sum_{g \in \mathcal{G}} \mathbb{I}[v(g) \in \{\text{OMITTED}, \text{VIOLATED}, \text{OPEN}\}] = 0 \right)
+$$
+
+If convergence fails and $t < T_{\max}$, the engine generates a structured revision payload:
+
+$$
+\mathcal{R}_{t+1} = \left\{ \text{Denied Orders}: \{ (o, c(o)) \mid s(o) = \text{DENIED} \}, \; \text{Open Quality Gaps}: \{ g \mid v(g) \ne \text{MET} \} \right\}
+$$
+
 The Provider Agent executes its Turn 2+ Revision Protocol using $\mathcal{R}_{t+1}$, preventing repeated denials and ensuring quality gap closure.
 
 ---
