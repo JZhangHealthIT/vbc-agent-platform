@@ -599,3 +599,36 @@ flowchart TD
    Scale simulation runs across 100,000+ synthetic patient cohorts to forecast health system financial solvency and medical loss ratios (MLRs) prior to entering downside-risk capitation contracts.
 
 
+---
+
+## 7. First-Principles Agentic Architecture & Design Boundaries
+
+This section codifies the first-principles design boundaries of the agentic architecture: which capabilities are deliberately **included** to guarantee determinism, auditability, and economic feasibility, and which are deliberately **excluded** to preserve experimental stationarity and scientific validity across simulation arms.
+
+**1. Core Architectural Pillars (Included by Design):**
+
+- **Deterministic Foundations & Grounding:** All inter-agent payloads are locked to strict JSON schemas (`USCDI v3`, `CPT`, `ICD-10-CM`, `LOINC`, `HL7 FHIR Da Vinci PAS`) and backed by deterministic tool calls (`PyHealth` cohort queries, `VSAC` value-set lookups, and fee-schedule calculators), eliminating coding and arithmetic hallucinations at the source rather than relying on post-hoc correction.
+- **Memory Architecture (`Short-Term` + `Episodic Memory`):** Intra-encounter negotiation state (`Short-Term Memory`) is maintained across Turns 1–3, while structured longitudinal encounter summaries (`Episodic Memory`—prior denials, open `eCQM` care gaps, readmission history) are passed across sequential visits for the same `patient_id` during 90-day/1-year `Episode of Care` cohort simulations.
+- **Bounded State-Machine Orchestration & Reflection:** An explicit deterministic state graph (`Provider` -> `Payer` -> `Human Medical Director Escalation` -> `CMS Supervisor`) is enforced with bounded Turn-to-Turn `Reflection`, so the `Provider Agent` remediates specific denial codes and `eCQM` gaps without unconstrained looping.
+- **Production Governance & Cost/Token Economics:** Asymmetric `Policy Gates` are implemented (AI auto-approves compliant claims; mandatory human final review on denials; clinical red-flag under-treatment checks), alongside immutable audit trails and tiered model routing (lightweight/fast models for routine schema generation and terminology validation; frontier reasoning models reserved for complex multi-turn clinical appeals), enabling cohort runs (`N=500–2,000`) to scale within fixed compute budgets.
+
+**2. Explicit Non-Goals & Scientific Exclusions (Excluded by Design):**
+
+- **No Online Self-Improving / Weight-or-Prompt Mutation Loops:** Agent prompts are frozen (`temperature=0.0`, static `prompt_template_sha256`) within each experimental arm to guarantee experimental stationarity (*ceteris paribus*) and valid causal comparison across payment policies (`FFS` vs. `P4P` vs. `CMS ACCESS` vs. `LEAD/AHEAD`).
+- **No Multi-Modal Raw Imaging/Biosignal Ingestion:** Data ingestion is restricted to structured EHR and interoperability tables (`SyntheaCSVDataset`, `MIMIC4FHIR`, `VSACDataset`) rather than raw DICOM/waveform payloads, isolating interoperability and economic adjudication effects while avoiding unnecessary token overhead.
+- **No Graph RAG or Unconstrained ReAct Loops:** Deterministic relational/JSON lookups over `VSAC` and CMS coverage rules are used instead of external knowledge-graph infrastructure, and free-form open-ended `ReAct` planning loops are prohibited because they introduce non-deterministic variance.
+
+**3. Summary Boundary Table:**
+
+### 7.1 Agentic Component Inclusion & Exclusion Matrix
+
+| # | Capability | Boundary | Scientific & Engineering Rationale |
+|---|------------|----------|------------------------------------|
+| 1 | Deterministic JSON-schema payloads (`USCDI v3`, `CPT`, `ICD-10-CM`, `LOINC`, `HL7 FHIR Da Vinci PAS`) backed by deterministic tool calls (`PyHealth` cohort queries, `VSAC` value-set lookups, fee-schedule calculators) | **Included** | Locks every inter-agent payload to validated schemas and tool-grounded facts, eliminating coding and arithmetic hallucinations and making adjudication outputs exactly reproducible. |
+| 2 | Two-layer memory: `Short-Term Memory` (intra-encounter state across Turns 1–3) + `Episodic Memory` (prior denials, open `eCQM` care gaps, readmission history per `patient_id`) | **Included** | Preserves negotiation continuity within an encounter and longitudinal clinical context across sequential visits during 90-day/1-year `Episode of Care` cohort simulations. |
+| 3 | Bounded state-machine orchestration (`Provider` -> `Payer` -> `Human Medical Director Escalation` -> `CMS Supervisor`) with bounded Turn-to-Turn `Reflection` | **Included** | Enforces a deterministic state graph so the `Provider Agent` remediates specific denial codes and `eCQM` gaps without unconstrained looping. |
+| 4 | Production governance & economics: asymmetric `Policy Gates`, immutable audit trails, tiered model routing, fixed compute budgets for `N=500–2,000` cohort runs | **Included** | AI auto-approves compliant claims while mandatory human review covers denials and red-flag under-treatment checks; tiered routing (lightweight models for schema/terminology tasks, frontier models for complex multi-turn appeals) keeps cohort-scale runs economically feasible. |
+| 5 | Online self-improving / weight-or-prompt mutation loops | **Excluded** | Freezing prompts per arm (`temperature=0.0`, static `prompt_template_sha256`) guarantees experimental stationarity (*ceteris paribus*) and valid causal comparison across `FFS` / `P4P` / `CMS ACCESS` / `LEAD/AHEAD` payment policies. |
+| 6 | Multi-modal raw imaging/biosignal ingestion (raw DICOM / waveform payloads) | **Excluded** | Restricting ingestion to structured EHR/interoperability tables (`SyntheaCSVDataset`, `MIMIC4FHIR`, `VSACDataset`) isolates interoperability and economic adjudication effects while avoiding unnecessary token overhead. |
+| 7 | Graph RAG infrastructure and unconstrained open-ended `ReAct` planning loops | **Excluded** | Deterministic relational/JSON lookups over `VSAC` and CMS coverage rules replace external knowledge graphs, and prohibiting free-form `ReAct` loops removes non-deterministic variance from experimental arms. |
+
