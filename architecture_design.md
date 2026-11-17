@@ -543,7 +543,7 @@ $$
 If convergence fails and $t < T_{\max}$, the engine generates a structured revision payload:
 
 $$
-\mathcal{R}_{t+1} = \left\{ \text{Denied Orders}: \{ (o, c(o)) \mid s(o) = \text{DENIED} \}, \; \text{Open Quality Gaps}: \{ g \mid v(g) \ne \text{MET} \} \right\}
+\mathcal{R}_{t+1} = \left\lbrace \text{Denied Orders}: \lbrace (o, c(o)) \mid s(o) = \text{DENIED} \rbrace, \; \text{Open Quality Gaps}: \lbrace g \mid v(g) \ne \text{MET} \rbrace \right\rbrace
 $$
 
 The Provider Agent executes its Turn 2+ Revision Protocol using $\mathcal{R}_{t+1}$, preventing repeated denials and ensuring quality gap closure.
