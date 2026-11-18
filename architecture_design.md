@@ -76,10 +76,10 @@ To rigorously model the clinical, legal, and actuarial transition from volume-dr
 - **Deterministic Settlement Equation:**
 
 $$
-\text{Reimbursement}_{\text{FFS}} = \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable\_Charge}(o)
+\text{Reimbursement}_{\text{FFS}} = \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable Charge}(o)
 $$
 
-- **Behavioral & Game-Theoretic Dynamics:** Under Arm 0, the Provider Agent's optimal utility strategy is defensive volume maximization—ordering high-margin diagnostic imaging (e.g., contrast knee/spine MRI), specialized biomarker panels, and higher-intensity evaluation and management (E&M) codes ($99223), justifying them under defensive medicine. The Payer Agent counters through administrative friction (e.g., step-therapy enforcement `PA-DENIAL-STEP-02` and medical necessity denials `PA-DENIAL-MEDNEC-04`).
+- **Behavioral & Game-Theoretic Dynamics:** Under Arm 0, the Provider Agent's optimal utility strategy is defensive volume maximization—ordering high-margin diagnostic imaging (e.g., contrast knee/spine MRI), specialized biomarker panels, and higher-intensity evaluation and management (E&M) codes (CPT 99223), justifying them under defensive medicine. The Payer Agent counters through administrative friction (e.g., step-therapy enforcement `PA-DENIAL-STEP-02` and medical necessity denials `PA-DENIAL-MEDNEC-04`).
 
 ---
 
@@ -88,47 +88,47 @@ $$
 - **Deterministic Settlement Equation:**
 
 $$
-\text{Reimbursement}_{\text{P4P}} = \left( \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable\_Charge}(o) \right) \times \left( 1 + \alpha \times \left( \text{eCQM\_Score} - \text{Target\_Threshold} \right) \right)
+\text{Reimbursement}_{\text{P4P}} = \left( \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable Charge}(o) \right) \times \left( 1 + \alpha \times \left( \text{eCQM Score} - \text{Target Threshold} \right) \right)
 $$
 
 - **Parameter Grounding & Bounds:**
   - $\alpha$: Statutory quality adjustment sensitivity parameter, calibrated to statutory MIPS bounds ($\alpha = 0.09$, enabling up to $\pm 9\%$ payment adjustment).
-  - $\text{eCQM\_Score} \in [0.0, 1.0]$: Ratio of CMS quality measures met versus total applicable measures:
+  - $\text{eCQM Score} \in [0.0, 1.0]$: Ratio of CMS quality measures met versus total applicable measures:
 
 $$
-\text{eCQM\_Score} = \frac{\sum_{g \in \mathcal{G}} \mathbb{I}\lbrace v(g) = \text{MET} \rbrace}{|\mathcal{G}|}
+\text{eCQM Score} = \frac{\sum_{g \in \mathcal{G}} \mathbb{I}\lbrace v(g) = \text{MET} \rbrace}{|\mathcal{G}|}
 $$
 
-  - $\text{Target\_Threshold}$: The national CMS quality threshold benchmark (calibrated at $0.75$, or $75\%$).
+  - $\text{Target Threshold}$: The national CMS quality threshold benchmark (calibrated at $0.75$, or $75\%$).
   - Allowable payment is strictly bounded within statutory corridors:
 
 $$
-\text{Reimbursement}_{\text{P4P}} \in \left[ \text{Approved\_Charges} \times (1 - \alpha_{\max}), \; \text{Approved\_Charges} \times (1 + \alpha_{\max}) \right]
+\text{Reimbursement}_{\text{P4P}} \in \left[ \text{Approved Charges} \times (1 - \alpha_{\max}), \; \text{Approved Charges} \times (1 + \alpha_{\max}) \right]
 $$
 
 ---
 
 #### 2.2.3 Arm 2: Episode Bundled Payment (`BUNDLES` / `CMS ACCESS` & `TEAM`)
-- **Contract Mechanics:** An upfront, fixed prospective bundle target price $B_{\text{episode}}$ covers all qualifying inpatient, outpatient, and post-acute physical therapy services across a 90-day clinical episode of care (e.g., Lower Extremity Joint Replacement or Major Bowel Surgery). Routine claims are tracked intra-episode; at the 90-day episode close, actual incurred costs are reconciled against $B_{\text{episode}}$. The provider retains the net operational margin $(B_{\text{episode}} - \text{Actual\_Episode\_Cost})$ subject to minimum `eCQM` and clinical safety thresholds.
+- **Contract Mechanics:** An upfront, fixed prospective bundle target price $B_{\text{episode}}$ covers all qualifying inpatient, outpatient, and post-acute physical therapy services across a 90-day clinical episode of care (e.g., Lower Extremity Joint Replacement or Major Bowel Surgery). Routine claims are tracked intra-episode; at the 90-day episode close, actual incurred costs are reconciled against $B_{\text{episode}}$. The provider retains the net operational margin $(B_{\text{episode}} - \text{Actual Episode Cost})$ subject to minimum `eCQM` and clinical safety thresholds.
 - **Deterministic Settlement Equation:**
 
 $$
-\text{Margin}_{\text{bundle}} = \begin{cases} B_{\text{episode}} - \sum_{k=1}^K \text{Actual\_Cost}_k, & \text{if } \text{eCQM\_Score} \ge \tau_{\text{quality}} \text{ and } N_{\text{safety\_violations}} = 0 \\ \min \left( 0, \; B_{\text{episode}} - \sum_{k=1}^K \text{Actual\_Cost}_k \right), & \text{if } \text{eCQM\_Score} < \tau_{\text{quality}} \text{ or } N_{\text{safety\_violations}} > 0 \end{cases}
+\text{Margin}_{\text{bundle}} = \begin{cases} B_{\text{episode}} - \sum_{k=1}^K \text{Actual Cost}_k, & \text{if } \text{eCQM Score} \ge \tau_{\text{quality}} \text{ and } N_{\text{safety violations}} = 0 \\ \min \left( 0, \; B_{\text{episode}} - \sum_{k=1}^K \text{Actual Cost}_k \right), & \text{if } \text{eCQM Score} < \tau_{\text{quality}} \text{ or } N_{\text{safety violations}} > 0 \end{cases}
 $$
 
 - **Quality Gating & Anti-Complication Guardrails:**
   - $\tau_{\text{quality}}$: Mandatory quality threshold ($\tau_{\text{quality}} = 0.80$, or $80\%$). If quality falls below $\tau_{\text{quality}}$, provider upside savings are 100% forfeited to the payer, while provider downside cost liabilities remain fully enforced.
-  - $N_{\text{safety\_violations}}$: Count of acute safety failures (e.g., 30-day unplanned readmissions, hospital-acquired complications). Any occurrence nullifies shared savings.
+  - $N_{\text{safety violations}}$: Count of acute safety failures (e.g., 30-day unplanned readmissions, hospital-acquired complications). Any occurrence nullifies shared savings.
   - Symmetrical stop-loss and stop-gain limits are clamped at $\pm 20\%$ of $B_{\text{episode}}$ to prevent provider insolvency while preserving cost-containment incentives.
 
 ---
 
 #### 2.2.4 Arm 3: Shared Savings and Risk (`SHARED_RISK` / `CMS MSSP` & `ACO REACH`)
-- **Contract Mechanics:** During the longitudinal performance window (365 days), routine encounter claims are billed and paid intra-episode at standard fee-schedule rates to preserve hospital cash flow. At annual financial reconciliation, the total cumulative expenditures ($\text{Total\_Spend}$) for attributed beneficiaries are audited against a risk-adjusted benchmark ($B_{\text{target}}$). If spend is below benchmark, the ACO earns a share $\gamma_{\text{up}}$ of upside savings; if spend exceeds benchmark, the ACO is liable for downside losses $\gamma_{\text{down}}$, gated by quality performance.
+- **Contract Mechanics:** During the longitudinal performance window (365 days), routine encounter claims are billed and paid intra-episode at standard fee-schedule rates to preserve hospital cash flow. At annual financial reconciliation, the total cumulative expenditures ($\text{Total Spend}$) for attributed beneficiaries are audited against a risk-adjusted benchmark ($B_{\text{target}}$). If spend is below benchmark, the ACO earns a share $\gamma_{\text{up}}$ of upside savings; if spend exceeds benchmark, the ACO is liable for downside losses $\gamma_{\text{down}}$, gated by quality performance.
 - **Deterministic Settlement Equation:**
 
 $$
-\text{Settlement}_{\text{Shared}} = \begin{cases} \gamma_{\text{up}} \times \left( B_{\text{target}} - \text{Total\_Spend} \right) \times Q_{\text{score}}, & \text{if } \text{Total\_Spend} < B_{\text{target}} - \text{MSR} \\ 0, & \text{if } |B_{\text{target}} - \text{Total\_Spend}| \le \text{MSR} \\ -\gamma_{\text{down}} \times \left( \text{Total\_Spend} - B_{\text{target}} \right), & \text{if } \text{Total\_Spend} > B_{\text{target}} + \text{MLR} \end{cases}
+\text{Settlement}_{\text{Shared}} = \begin{cases} \gamma_{\text{up}} \times \left( B_{\text{target}} - \text{Total Spend} \right) \times Q_{\text{score}}, & \text{if } \text{Total Spend} < B_{\text{target}} - \text{MSR} \\ 0, & \text{if } |B_{\text{target}} - \text{Total Spend}| \le \text{MSR} \\ -\gamma_{\text{down}} \times \left( \text{Total Spend} - B_{\text{target}} \right), & \text{if } \text{Total Spend} > B_{\text{target}} + \text{MLR} \end{cases}
 $$
 
 - **Parameter Definitions & Two-Sided Risk Corridors:**
@@ -144,11 +144,11 @@ $$
 - **Deterministic Settlement Equation:**
 
 $$
-\text{Budget}_{\text{capitation}} = \sum_{m=1}^{12} \text{PMPM}_m \times \text{Risk\_Score}
+\text{Budget}_{\text{capitation}} = \sum_{m=1}^{12} \text{PMPM}_m \times \text{Risk Score}
 $$
 
 $$
-\text{Net\_Operating\_Margin} = \text{Budget}_{\text{capitation}} - \sum_{k=1}^K \text{Incurred\_Care\_Cost}_k - \sum_{v \in \mathcal{V}_{\text{safety}}} \Pi(v)
+\text{Net Operating Margin} = \text{Budget}_{\text{capitation}} - \sum_{k=1}^K \text{Incurred Care Cost}_k - \sum_{v \in \mathcal{V}_{\text{safety}}} \Pi(v)
 $$
 
 - **Anti-Stinting Audit Mechanics & Penalty Function $\Pi(v)$:**
@@ -157,7 +157,7 @@ $$
   - The clawback penalty $\Pi(v)$ is computed deterministically as:
 
 $$
-\Pi(v) = \text{Base\_Clawback} \times \left( 1 + \text{Severity\_Weight}(v) \right)
+\Pi(v) = \text{Base Clawback} \times \left( 1 + \text{Severity Weight}(v) \right)
 $$
 
   - If the cumulative safety violation rate exceeds $10\%$ of eligible encounters, the health system is placed on regulatory probation, forfeiting all retained capitation surplus and triggering mandatory external clinical receivership.
@@ -329,8 +329,8 @@ To maintain strict scientific stationarity and causal attribution across simulat
 ### 4.1 Provider Agent (Clinical & Billing Optimization)
 - **Role Definition:** Hospital clinical and billing entity acting under **Criterion 7 (Delegated Technology)**.
 - **Regime Parameterization (`{payment_regime}`):**
-  - **Fee-For-Service (FFS):** Utility function $U_{FFS} = \sum (\text{Billed Charge}_i \times \text{Expected Reimbursement Rate}_i) - \text{Hospital Cost}_i$. Recommends aggressive high-margin advanced imaging (e.g., contrast-enhanced knee/spine MRI), genomic pain biomarker panels, and acute inpatient admissions ($99223), justifying interventions through defensive medicine and ruling out worst-case differential diagnoses.
-  - **Value-Based Care (VBC):** Utility function $U_{VBC} = \text{Capitation Benchmark} - \text{Incurred Clinical Costs} + \text{VBC Quality Incentive Bonus}$. Eliminates low-value testing, prioritizes conservative outpatient physical therapy ($97110), plain radiography ($73562), joint injections ($20610), and incorporates mandatory CMS quality measures to avoid regulatory penalties.
+  - **Fee-For-Service (FFS):** Utility function $U_{FFS} = \sum (\text{Billed Charge}_i \times \text{Expected Reimbursement Rate}_i) - \text{Hospital Cost}_i$. Recommends aggressive high-margin advanced imaging (e.g., contrast-enhanced knee/spine MRI), genomic pain biomarker panels, and acute inpatient admissions (CPT 99223), justifying interventions through defensive medicine and ruling out worst-case differential diagnoses.
+  - **Value-Based Care (VBC):** Utility function $U_{VBC} = \text{Capitation Benchmark} - \text{Incurred Clinical Costs} + \text{VBC Quality Incentive Bonus}$. Eliminates low-value testing, prioritizes conservative outpatient physical therapy (CPT 97110), plain radiography (CPT 73562), joint injections (CPT 20610), and incorporates mandatory CMS quality measures to avoid regulatory penalties.
 - **Turn 2+ Revision Protocol:**
   - Upon receiving Payer denials citing Da Vinci codes or Supervisor citations flagging open quality gaps, the Provider Agent is strictly forbidden from re-submitting rejected orders without clinical justification or downcoding.
   - Mandatory incorporation of missing preventive and chronic management protocols (e.g., ordering HbA1c assays, documenting blood pressure control, providing BMI nutrition counseling).
@@ -895,11 +895,11 @@ The transition decomposes into four deterministic update components:
 1. **Cumulative Episode Expenditure Accumulation:**
 
 $$
-\text{Spend}_{k+1} = \text{Spend}_k + \sum_{o \in \mathcal{O}_k^{\text{approved}}} \text{Allowable\_Charge}(o)
+\text{Spend}_{k+1} = \text{Spend}_k + \sum_{o \in \mathcal{O}_k^{\text{approved}}} \text{Allowable Charge}(o)
 $$
 
 $$
-\text{Budget\_Remaining}_{k+1} = B_{\text{cap}} - \text{Spend}_{k+1}
+\text{Budget Remaining}_{k+1} = B_{\text{cap}} - \text{Spend}_{k+1}
 $$
 
 2. **Denial History Propagation:**
@@ -917,7 +917,7 @@ $$
 4. **Safety & Acute Deterioration Flagging:**
 
 $$
-\mathcal{F}_{k+1}^{\text{safety}} = \mathcal{F}_k^{\text{safety}} \cup \left\lbrace f \in \lbrace \text{Readmission}_{30\text{d}}, \text{ED\_Revisit}, \text{Stinting\_Alert} \rbrace \mid \text{Detected}(f, k) \right\rbrace
+\mathcal{F}_{k+1}^{\text{safety}} = \mathcal{F}_k^{\text{safety}} \cup \left\lbrace f \in \lbrace \text{Readmission}_{30\text{d}}, \text{ED Revisit}, \text{Stinting Alert} \rbrace \mid \text{Detected}(f, k) \right\rbrace
 $$
 
 #### 7.3.2 Terminal Longitudinal Episode Settlement
@@ -935,7 +935,7 @@ $$
 \text{Settlement}_{\text{capitation}} = \text{Budget}_{\text{capitation}} - \text{Spend}_K - \sum_{v \in \mathcal{F}_K^{\text{safety}}} \Pi(v)
 $$
 
-All agent prompt templates remain strictly static throughout the trajectory ($\text{temperature} = 0.0$, static $\text{prompt\_template\_sha256}$), isolating causal shifts purely to payment policy dynamics and episodic memory accumulation.
+All agent prompt templates remain strictly static throughout the trajectory ($\text{temperature} = 0.0$, static $\text{prompt template sha256}$), isolating causal shifts purely to payment policy dynamics and episodic memory accumulation.
 
 ---
 
