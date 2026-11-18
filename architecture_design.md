@@ -57,6 +57,111 @@ flowchart LR
 - **Criterion 13 (Standardized API Access):** Guarantees uniform JSON schema exchange across all trading partners.
 - **Criterion 19 (Network Quality Scorecard):** Mandates value-based network tiering, tracking quality performance percentiles and adjusting reimbursement via formulaic bonuses or basis-point penalties.
 
+### 2.2 5-Arm Payment Policy Spectrum & Deterministic Settlement Mechanics
+
+To rigorously model the clinical, legal, and actuarial transition from volume-driven fee schedules to value- and risk-bearing alternative payment models (APMs), Phase-2 expands the platform from a binary comparison (`FFS` vs. `VBC`) to a continuous **5-Arm Payment Policy Spectrum**. Each arm defines an explicit contract structure, risk-bearing topology, and deterministic reconciliation formula:
+
+| Arm Index | Payment Policy Model | Regulatory & Statutory Grounding | Episode Window | Financial Risk Direction | Quality & Safety Gating Mechanism |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Arm 0** | **Pure Fee-For-Service (`FFS`)** | Traditional Medicare Part B / Commercial Fee Schedule | Single Encounter | Zero Provider Risk (Payer Bears Volume Risk) | Post-hoc claims audit; zero quality adjustment |
+| **Arm 1** | **Performance-Based Payment (`P4P`)** | CMS Merit-based Incentive Payment System (`CMS MIPS`) | Single Encounter / Annual MIPS Window | One-Sided Upside Bonus / Basis-Point Penalty | Linear eCQM quality multiplier ($\pm \alpha$) scaling approved charges |
+| **Arm 2** | **Episode Bundled Payment (`BUNDLES`)** | CMS `ACCESS` & `TEAM` (Transforming Episode Accountability Model) | 90-Day Acute-to-Post-Acute Clinical Episode | Two-Sided Episode Cost Variance Risk | Quality gate ($\ge \tau_{\text{quality}}$) and zero safety violations required to retain savings |
+| **Arm 3** | **Shared Savings and Risk (`SHARED_RISK`)** | CMS `MSSP` (Tracks 1–3/Enhanced) & `ACO REACH` | 365-Day Longitudinal Attribution Window | Two-Sided Benchmark Risk ($\gamma_{\text{up}}, \gamma_{\text{down}}$) | Upside savings scaled by composite $Q_{\text{score}}$; full liability for downside overruns |
+| **Arm 4** | **Population Capitation (`CAPITATION`)** | CMS `LEAD` & `AHEAD` (All-Payer Health Equity Models) | 365-Day Longitudinal Capitation Cycle | Full Actuarial Risk (100% Volume-Decoupled) | Strict CMS Supervisor red-flag audits for stinting / under-treatment (`SAFETY-VIOLATION`) |
+
+---
+
+#### 2.2.1 Arm 0: Pure Fee-For-Service (`FFS`)
+- **Contract Mechanics:** Providers bill itemized CPT and HCPCS codes for each service, diagnostic test, and procedure performed. Claims are adjudicated solely against evidence-based medical necessity guidelines (Criterion 9). Non-denied line items are reimbursed at 100% of the allowable fee schedule. The contract contains zero prospective budget ceilings and zero quality measure adjustments (`Reimbursement = Approved_Charges`).
+- **Deterministic Settlement Equation:**
+
+$$
+\text{Reimbursement}_{\text{FFS}} = \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable\_Charge}(o)
+$$
+
+- **Behavioral & Game-Theoretic Dynamics:** Under Arm 0, the Provider Agent's optimal utility strategy is defensive volume maximization—ordering high-margin diagnostic imaging (e.g., contrast knee/spine MRI), specialized biomarker panels, and higher-intensity evaluation and management (E&M) codes ($99223), justifying them under defensive medicine. The Payer Agent counters through administrative friction (e.g., step-therapy enforcement `PA-DENIAL-STEP-02` and medical necessity denials `PA-DENIAL-MEDNEC-04`).
+
+---
+
+#### 2.2.2 Arm 1: Performance-Based Payment (`P4P` / `CMS MIPS`)
+- **Contract Mechanics:** Claims are initially adjudicated on an itemized basis identically to Arm 0. However, the final allowable reimbursement is adjusted by an empirical quality multiplier based on the provider's electronic Clinical Quality Measure (`eCQM`) performance relative to CMS national benchmarks. Providers exceeding the benchmark receive positive incentive adjustments; providers falling below incur statutory penalties (`Reimbursement = Approved_Charges * (1 + alpha * (eCQM_Score - Target_Threshold))`).
+- **Deterministic Settlement Equation:**
+
+$$
+\text{Reimbursement}_{\text{P4P}} = \left( \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Allowable\_Charge}(o) \right) \times \left( 1 + \alpha \times \left( \text{eCQM\_Score} - \text{Target\_Threshold} \right) \right)
+$$
+
+- **Parameter Grounding & Bounds:**
+  - $\alpha$: Statutory quality adjustment sensitivity parameter, calibrated to statutory MIPS bounds ($\alpha = 0.09$, enabling up to $\pm 9\%$ payment adjustment).
+  - $\text{eCQM\_Score} \in [0.0, 1.0]$: Ratio of CMS quality measures met versus total applicable measures:
+
+$$
+\text{eCQM\_Score} = \frac{\sum_{g \in \mathcal{G}} \mathbb{I}\lbrace v(g) = \text{MET} \rbrace}{|\mathcal{G}|}
+$$
+
+  - $\text{Target\_Threshold}$: The national CMS quality threshold benchmark (calibrated at $0.75$, or $75\%$).
+  - Allowable payment is strictly bounded within statutory corridors:
+
+$$
+\text{Reimbursement}_{\text{P4P}} \in \left[ \text{Approved\_Charges} \times (1 - \alpha_{\max}), \; \text{Approved\_Charges} \times (1 + \alpha_{\max}) \right]
+$$
+
+---
+
+#### 2.2.3 Arm 2: Episode Bundled Payment (`BUNDLES` / `CMS ACCESS` & `TEAM`)
+- **Contract Mechanics:** An upfront, fixed prospective bundle target price $B_{\text{episode}}$ covers all qualifying inpatient, outpatient, and post-acute physical therapy services across a 90-day clinical episode of care (e.g., Lower Extremity Joint Replacement or Major Bowel Surgery). Routine claims are tracked intra-episode; at the 90-day episode close, actual incurred costs are reconciled against $B_{\text{episode}}$. The provider retains the net operational margin $(B_{\text{episode}} - \text{Actual\_Episode\_Cost})$ subject to minimum `eCQM` and clinical safety thresholds.
+- **Deterministic Settlement Equation:**
+
+$$
+\text{Margin}_{\text{bundle}} = \begin{cases} B_{\text{episode}} - \sum_{k=1}^K \text{Actual\_Cost}_k, & \text{if } \text{eCQM\_Score} \ge \tau_{\text{quality}} \text{ and } N_{\text{safety\_violations}} = 0 \\ \min \left( 0, \; B_{\text{episode}} - \sum_{k=1}^K \text{Actual\_Cost}_k \right), & \text{if } \text{eCQM\_Score} < \tau_{\text{quality}} \text{ or } N_{\text{safety\_violations}} > 0 \end{cases}
+$$
+
+- **Quality Gating & Anti-Complication Guardrails:**
+  - $\tau_{\text{quality}}$: Mandatory quality threshold ($\tau_{\text{quality}} = 0.80$, or $80\%$). If quality falls below $\tau_{\text{quality}}$, provider upside savings are 100% forfeited to the payer, while provider downside cost liabilities remain fully enforced.
+  - $N_{\text{safety\_violations}}$: Count of acute safety failures (e.g., 30-day unplanned readmissions, hospital-acquired complications). Any occurrence nullifies shared savings.
+  - Symmetrical stop-loss and stop-gain limits are clamped at $\pm 20\%$ of $B_{\text{episode}}$ to prevent provider insolvency while preserving cost-containment incentives.
+
+---
+
+#### 2.2.4 Arm 3: Shared Savings and Risk (`SHARED_RISK` / `CMS MSSP` & `ACO REACH`)
+- **Contract Mechanics:** During the longitudinal performance window (365 days), routine encounter claims are billed and paid intra-episode at standard fee-schedule rates to preserve hospital cash flow. At annual financial reconciliation, the total cumulative expenditures ($\text{Total\_Spend}$) for attributed beneficiaries are audited against a risk-adjusted benchmark ($B_{\text{target}}$). If spend is below benchmark, the ACO earns a share $\gamma_{\text{up}}$ of upside savings; if spend exceeds benchmark, the ACO is liable for downside losses $\gamma_{\text{down}}$, gated by quality performance.
+- **Deterministic Settlement Equation:**
+
+$$
+\text{Settlement}_{\text{Shared}} = \begin{cases} \gamma_{\text{up}} \times \left( B_{\text{target}} - \text{Total\_Spend} \right) \times Q_{\text{score}}, & \text{if } \text{Total\_Spend} < B_{\text{target}} - \text{MSR} \\ 0, & \text{if } |B_{\text{target}} - \text{Total\_Spend}| \le \text{MSR} \\ -\gamma_{\text{down}} \times \left( \text{Total\_Spend} - B_{\text{target}} \right), & \text{if } \text{Total\_Spend} > B_{\text{target}} + \text{MLR} \end{cases}
+$$
+
+- **Parameter Definitions & Two-Sided Risk Corridors:**
+  - $\gamma_{\text{up}} = 0.50$ to $0.75$: Upside shared savings percentage (calibrated to CMS MSSP Enhanced Track / ACO REACH professional vs. global risk tracks).
+  - $\gamma_{\text{down}} = 0.30$ to $0.50$: Downside shared loss percentage.
+  - $\text{MSR} / \text{MLR}$: Minimum Savings Rate and Minimum Loss Rate statistical deadbands (typically $2.0\%$ of $B_{\text{target}}$) to isolate true practice efficiency from random actuarial noise.
+  - $Q_{\text{score}} \in [0.0, 1.0]$: Composite quality performance score. If $Q_{\text{score}} < 0.60$, the provider is disqualified from receiving any upside savings, even if significant spending reductions were achieved.
+
+---
+
+#### 2.2.5 Arm 4: Population Capitation (`CAPITATION` / `CMS LEAD` & `AHEAD`)
+- **Contract Mechanics:** Under CMS All-Payer Health Equity and Development (`AHEAD`) and Local Early Action Delivery (`LEAD`) models, the provider health system receives a fixed prospective Per-Member-Per-Month ($\text{PMPM}$) capitation budget over a 365-day longitudinal window. Financial reimbursement is completely decoupled from clinical service volume. The provider bears 100% financial risk for all care delivered, paired with strict CMS Supervisor red-flag under-treatment audits (`SAFETY-VIOLATION`).
+- **Deterministic Settlement Equation:**
+
+$$
+\text{Budget}_{\text{capitation}} = \sum_{m=1}^{12} \text{PMPM}_m \times \text{Risk\_Score}
+$$
+
+$$
+\text{Net\_Operating\_Margin} = \text{Budget}_{\text{capitation}} - \sum_{k=1}^K \text{Incurred\_Care\_Cost}_k - \sum_{v \in \mathcal{V}_{\text{safety}}} \Pi(v)
+$$
+
+- **Anti-Stinting Audit Mechanics & Penalty Function $\Pi(v)$:**
+  - Capitation creates an inherent financial incentive to stint on needed care ("under-treatment"). To safeguard clinical integrity, the CMS Supervisor Agent continuously executes algorithmic surveillance over guideline-mandated interventions (e.g., HbA1c testing `CMS122v11`, blood pressure management `CMS165v11`, colorectal screening `CMS130v11`, timely physical therapy).
+  - When essential indicated care is omitted to artificially preserve the capitation reserve, the supervisor issues a `SAFETY-VIOLATION: UNDER_TREATMENT_STINTING`.
+  - The clawback penalty $\Pi(v)$ is computed deterministically as:
+
+$$
+\Pi(v) = \text{Base\_Clawback} \times \left( 1 + \text{Severity\_Weight}(v) \right)
+$$
+
+  - If the cumulative safety violation rate exceeds $10\%$ of eligible encounters, the health system is placed on regulatory probation, forfeiting all retained capitation surplus and triggering mandatory external clinical receivership.
+
 ---
 
 ## 3. High-Level System Architecture
@@ -90,6 +195,132 @@ sequenceDiagram
     Engine->>Engine: Generate Comparative Analytics & Dynamic Mermaid Sequence
 ```
 
+### 3.1 Phase-2 Longitudinal Episode-of-Care Pipeline (`PyHealth` & `Synthea`)
+
+While Phase-1 validates multi-turn consensus within single clinical encounters, Phase-2 expands the platform to simulate multi-encounter, longitudinal disease trajectories across 90-day (acute/bundled) and 365-day (chronic/capitation) episodes of care once multi-visit datasets are connected.
+
+```mermaid
+flowchart TD
+    subgraph DataLoaderPipeline["data_loader.py Pipeline (PyHealth Engine)"]
+        SyntheaSource["Synthea Synthetic Population<br/>(patients.csv, encounters.csv, conditions.csv,<br/>procedures.csv, medications.csv, observations.csv)"]
+        PyHealthDataset["PyHealth SyntheaCSVDataset<br/>(dev=True Subsampling / Full Batch Mode)"]
+        VSACGrounding["VSACDataset Value-Set Grounding<br/>(SNOMED CT, LOINC, RxNorm, CPT/HCPCS)"]
+        EncounterAgg["Encounter Aggregator & Sorter<br/>Sort by patient_id & timestamp: t = 1, 2, ..., K"]
+        EpisodeSlicer["Longitudinal Episode Slicer<br/>• 90-Day Acute Bundle Window (TEAM / ACCESS)<br/>• 365-Day Capitation / ACO Window (MSSP / AHEAD)"]
+    end
+
+    SyntheaSource --> PyHealthDataset
+    PyHealthDataset --> VSACGrounding
+    VSACGrounding --> EncounterAgg
+    EncounterAgg --> EpisodeSlicer
+    EpisodeSlicer --> TrajectoryStream["Patient Trajectory Stream<br/>(USCDI v3 JSON Encounter Series)"]
+```
+
+#### 3.1.1 `data_loader.py` Architecture & Ingestion Mechanics
+1. **PyHealth Dataset Abstraction (`SyntheaCSVDataset`):**
+   - The planned `data_loader.py` pipeline ingests standardized Synthea clinical tables containing longitudinal electronic health records.
+   - For rapid iterative development, schema validation, and regression testing, the pipeline utilizes the `dev=True` flag in `SyntheaCSVDataset`, sampling a deterministic micro-cohort ($N=10$) for instant execution, while production cohort runs set `dev=False` to ingest full population cohorts ($N=500\text{--}2,000$).
+2. **Terminology Grounding via `VSACDataset`:**
+   - Clinical concepts are mapped and validated against the National Library of Medicine (NLM) Value Set Authority Center (`VSACDataset`) and standard healthcare coding systems via `pyhealth.medcode.InnerMap`:
+     - **Conditions:** Mapped to ICD-10-CM and SNOMED CT.
+     - **Laboratory & Vitals:** Mapped to LOINC codes with standard units of measure.
+     - **Medications:** Standardized to RxNorm active ingredient concepts.
+     - **Procedures & Quality Reporting:** Mapped to CPT and HCPCS codes.
+3. **Sequential Encounter Aggregation:**
+   - For each unique `patient_id`, discrete medical encounters across time steps $t \in \lbrace 1, 2, \dots, K \rbrace$ are aggregated chronologically into a structured `PatientTrajectory` sequence:
+
+$$
+\mathcal{T}_{\text{patient}} = \left( e_1, e_2, \dots, e_K \right), \quad \text{where } \text{Timestamp}(e_1) < \text{Timestamp}(e_2) < \dots < \text{Timestamp}(e_K)
+$$
+
+4. **Episode-of-Care Slicing:**
+   - **90-Day Bundled Episode (`CMS ACCESS` / `TEAM`):** Sliced from the initial trigger encounter $e_1$ (e.g., knee arthroplasty CPT 27447 or acute inpatient admission) spanning all subsequent ambulatory visits, physical therapy sessions, and post-acute care encounters within the interval $[t_{\text{trigger}}, t_{\text{trigger}} + 90\text{ days}]$.
+   - **365-Day Longitudinal Episode (`CMS MSSP` / `AHEAD` / `LEAD`):** Sliced across a full 365-day performance year $[t_0, t_0 + 365\text{ days}]$, capturing routine preventive visits, chronic disease follow-ups, emergency department encounters, and acute hospital readmissions.
+
+
+---
+
+### 3.2 Cross-Visit Episodic Memory Architecture & Static Prompt Invariance
+
+A fundamental challenge in multi-encounter longitudinal agent simulation is maintaining clinical continuity, financial budget tracking, and regulatory accountability across encounters $e_1 \to e_2 \to \dots \to e_K$ without mutating agent prompt templates or introducing stochastic drift.
+
+#### 3.2.1 Episodic Memory Payload Schema
+Between sequential encounters, the simulation engine extracts and serializes a structured **Episodic Memory** state $\mathcal{M}_k^{\text{episodic}}$ that is passed into encounter $e_k$:
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EpisodicMemoryPayload",
+  "type": "object",
+  "required": [
+    "patient_id",
+    "episode_id",
+    "episode_day_index",
+    "cumulative_spend_dollars",
+    "budget_cap_dollars",
+    "budget_remaining_dollars",
+    "prior_encounter_denials",
+    "unresolved_ecqm_care_gaps",
+    "acute_deterioration_flags"
+  ],
+  "properties": {
+    "patient_id": { "type": "string" },
+    "episode_id": { "type": "string" },
+    "episode_day_index": { "type": "integer", "minimum": 0, "maximum": 365 },
+    "cumulative_spend_dollars": { "type": "number", "minimum": 0 },
+    "budget_cap_dollars": { "type": "number", "minimum": 0 },
+    "budget_remaining_dollars": { "type": "number" },
+    "prior_encounter_denials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["encounter_index", "code", "da_vinci_code", "denial_rationale"],
+        "properties": {
+          "encounter_index": { "type": "integer" },
+          "code": { "type": "string" },
+          "da_vinci_code": { "type": "string" },
+          "denial_rationale": { "type": "string" }
+        }
+      }
+    },
+    "unresolved_ecqm_care_gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ecqm_id", "measure_name", "first_identified_encounter", "status"],
+        "properties": {
+          "ecqm_id": { "type": "string" },
+          "measure_name": { "type": "string" },
+          "first_identified_encounter": { "type": "integer" },
+          "status": { "type": "string", "enum": ["OPEN", "OMITTED", "VIOLATED"] }
+        }
+      }
+    },
+    "acute_deterioration_flags": {
+      "type": "object",
+      "required": ["readmission_within_30_days", "emergency_department_visit", "clinical_stinting_flag"],
+      "properties": {
+        "readmission_within_30_days": { "type": "boolean" },
+        "emergency_department_visit": { "type": "boolean" },
+        "clinical_stinting_flag": { "type": "boolean" },
+        "safety_audit_notes": { "type": "string" }
+      }
+    }
+  }
+}
+```
+
+#### 3.2.2 Static Prompt Invariance & Context Injection Principle
+To maintain strict scientific stationarity and causal attribution across simulation arms, the platform enforces a strict separation between **static agent persona instructions** and **dynamic episodic memory**:
+
+1. **Frozen Agent Prompts (`prompt_template_sha256`):**
+   - The system instructions defining agent behavior (`PROVIDER_SYSTEM_PROMPT`, `PAYER_SYSTEM_PROMPT`, `SUPERVISOR_SYSTEM_PROMPT`) are immutable strings verified by their cryptographic SHA-256 digest.
+   - Sampling temperature is locked at `0.0` with deterministic reasoning configurations (`thinking_level="MEDIUM"`).
+2. **Contextual Episodic Memory Injection:**
+   - Episodic memory is injected exclusively as a validated JSON payload within the prompt's encounter context parameter (`{episodic_memory_context}`):
+     - **Provider Agent:** Reads `prior_encounter_denials` to prevent repeating rejected orders without documented clinical progression, observes `budget_remaining_dollars` to calibrate care plans under capitation/bundles, and reviews `unresolved_ecqm_care_gaps` to schedule overdue quality interventions.
+     - **Payer Agent:** References prior denials to detect serial repeat submissions lacking clinical remediation.
+     - **CMS Supervisor Agent:** Tracks unresolved quality gaps across time, penalizing persistent omissions and issuing safety violations for post-discharge acute deteriorations or stinting.
 
 ---
 
@@ -125,9 +356,99 @@ sequenceDiagram
   - `CMS130v11`: Colorectal Cancer Screening
 - **Scoring & Penalties:**
   - Calculates `quality_compliance_score` strictly as:
-    $$\text{Quality Compliance Score} = \left( \frac{\text{Count of MET Measures}}{\text{Total Applicable Measures}} \right) \times 100$$
+
+    $$
+    \text{Quality Compliance Score} = \left( \frac{\text{Count of MET Measures}}{\text{Total Applicable Measures}} \right) \times 100
+    $$
+
   - Assigns Performance Tiers: **Pass** ($\ge 85\%$), **Conditional** ($60\% - 84\%$), or **Non-Compliant** ($< 60\%$).
   - Determines financial adjustments (basis-point penalties up to -2.0% or incentive bonuses up to +2.0% of total allowable claims).
+
+### 4.4 Empirical Calibration & Asymmetric Human-in-the-Loop (HITL) Grounding
+
+To ensure that the multi-agent simulation sandbox reflects real-world clinical operations and legal mandates rather than unconstrained synthetic behavior, the decision engines and escalation thresholds are grounded in empirical regulatory and public trust benchmarks via `empirical_benchmarks.json`.
+
+```mermaid
+flowchart TD
+    ClaimInput["Provider Care Plan / ePA Claim (Criterion 7)"] --> Tier1AI["Tier-1: Autonomous AI Adjudicator<br/>(Criterion 9 Da Vinci Engine)"]
+    
+    Tier1AI --> AutoApproveCheck{"Meets 100% Medical Necessity<br/>& Coverage Guidelines?"}
+    
+    AutoApproveCheck -- "YES (Clean Claim)" --> Tier1Approve["Tier-1 Autonomous Auto-Approval<br/>• Latency < 500 ms (Sim) / < 72h (CMS-0057-F)<br/>• Benchmark: 78% - 84% Auto-Approval Rate"]
+    
+    AutoApproveCheck -- "NO (Step-Therapy / Downcode / Denial)" --> AsymmetricGate["Asymmetric HITL Policy Gate<br/>(HHS OIG OEI-09-24-00331 Mandate)"]
+    
+    AsymmetricGate --> Tier2HITL["Tier-2: Mandatory Human Medical Director Review<br/>(human_review_triggered: true)<br/>• Licensed Physician Reviewer<br/>• Verify Clinical Nuance & Prevent Improper Denials"]
+    
+    Tier2HITL --> UpheldDenial["Upheld Denial with Da Vinci PAS Codes<br/>Benchmark: 12% - 18% Initial Denial Rate"]
+    Tier2HITL --> HumanOverturn["Human Overturn / Approved with Modification<br/>Benchmark: 70% - 82% Overturn Rate on Appeal"]
+```
+
+#### 4.4.1 Regulatory & Empirical Foundation
+1. **CMS Interoperability and Prior Authorization Final Rule (`CMS-0057-F`):**
+   - Mandates that Medicare Advantage, Medicaid, and federally facilitated exchange plans establish electronic Prior Authorization (ePA) APIs with binding decision timeframes (72 hours for expedited requests, 7 calendar days for standard requests).
+   - Requires annual public disclosure of prior authorization approval rates, denial rates, and appeal success metrics, anchoring the simulation's baseline operational adjudication distributions.
+2. **HHS Office of Inspector General (OIG) Report `OEI-09-24-00331`:**
+   - *Title:* "Medicare Advantage Organizations Denied Millions of Prior Authorization and Payment Requests That Met Medicare Coverage Rules."
+   - The OIG investigation uncovered widespread automated denial algorithms that improperly denied medically necessary care by applying clinical criteria more restrictive than traditional Medicare National and Local Coverage Determinations (NCDs/LCDs), frequently without physician review.
+   - Grounding Mandate: Under HHS OIG compliance directives, **fully autonomous AI denials are impermissible**. Any negative adjudication (partial modification or complete denial) must trigger mandatory escalation to a licensed `Human Medical Director`.
+3. **2026 Pew Research Center Healthcare AI Trust Survey:**
+   - Validates that 60% of U.S. adults express profound discomfort with autonomous AI making final healthcare decisions without direct physician involvement.
+   - Conversely, 73% of patients and clinicians support AI assisting in administrative workflow streamlining, provided a human clinician retains final approval and denial authority.
+
+---
+
+#### 4.4.2 Planned `empirical_benchmarks.json` Specification
+The simulation sandbox calibrates its agentic policy gates and adjudication distributions against this empirical baseline schema:
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EmpiricalBenchmarksConfiguration",
+  "regulatory_references": {
+    "cms_rule": "CMS-0057-F (Interoperability & Prior Authorization Final Rule, 2026)",
+    "oig_report": "HHS OIG Report OEI-09-24-00331 (Inappropriate Denials in Medicare Advantage)",
+    "public_trust_survey": "2026 Pew Research Center Healthcare AI Trust Survey"
+  },
+  "utilization_management_benchmarks": {
+    "tier_1_ai_auto_approval_target_rate": 0.812,
+    "tier_1_auto_approval_corridor": [0.780, 0.840],
+    "tier_2_initial_denial_target_rate": 0.148,
+    "tier_2_initial_denial_corridor": [0.120, 0.180],
+    "first_level_appeal_submission_rate": 0.224,
+    "first_level_appeal_overturn_rate": 0.763,
+    "appeal_overturn_corridor": [0.700, 0.820]
+  },
+  "turnaround_time_mandates_hours": {
+    "expedited_prior_auth_statutory_max": 72.0,
+    "standard_prior_auth_statutory_max": 168.0,
+    "ai_tier_1_simulation_latency_ms_max": 500.0
+  },
+  "asymmetric_hitl_governance": {
+    "autonomous_ai_denials_permitted": false,
+    "mandatory_human_review_on_denial": true,
+    "mandatory_human_review_on_stinting_flag": true,
+    "physician_licensure_verification_required": true,
+    "escalation_trigger_field": "human_review_triggered"
+  },
+  "ecqm_quality_benchmarks_cms": {
+    "cms122v11_diabetes_poor_control_national_median": 0.142,
+    "cms165v11_hypertension_control_national_median": 0.728,
+    "cms69v11_bmi_screening_national_median": 0.845,
+    "cms2v12_depression_screening_national_median": 0.762,
+    "cms130v11_colorectal_cancer_screening_national_median": 0.710
+  }
+}
+```
+
+#### 4.4.3 Two-Tier Adjudication Protocol Mechanics
+- **Tier-1 (Deterministic & Autonomous AI Fast-Path):**
+  - Clinical orders that fully satisfy InterQual/MCG indications, meet step-therapy requirements (e.g., plain radiographs and physical therapy documented prior to advanced joint MRI), and contain no coding ambiguities receive instant autonomous approval (`status: APPROVED`, `human_review_triggered: false`).
+- **Tier-2 (Mandatory Asymmetric Human Medical Director Escalation):**
+  - Whenever the Tier-1 AI engine identifies a potential coverage breach, medical necessity deficit, or downcoding candidate, it is structurally forbidden from issuing a terminal rejection.
+  - Instead, the state machine transitions to `Tier-2 Escalation`, setting `human_review_triggered: true`.
+  - A specialized `Human Medical Director` review protocol is executed to evaluate clinical nuance, review differential diagnoses, verify that restrictive criteria beyond CMS NCDs/LCDs are not being applied (directly mitigating HHS OIG `OEI-09-24-00331` violations), and render the final binding adjudication (`APPROVED`, `MODIFIED`, or `DENIED`).
+  - Similarly, any CMS Supervisor red-flag audit (`SAFETY-VIOLATION`) triggers mandatory human clinical peer review to verify whether patient care was compromised due to capitation stinting.
 
 
 
@@ -525,19 +846,23 @@ volumes:
 ## 7. Negotiation Mathematics & Convergence Engine
 
 ### 7.1 Formal Negotiation State Machine
-At turn $t \in \{1, \dots, T_{max}\}$ (where $T_{max} = 3$), the simulation state is formalized as:
-$$S_t = \langle \mathcal{P}_t, \mathcal{A}_t, \mathcal{Q}_t \rangle$$
+At turn $t \in \lbrace 1, \dots, T_{\max} \rbrace$ (where $T_{\max} = 3$), the simulation state is formalized as:
+
+$$
+S_t = \langle \mathcal{P}_t, \mathcal{A}_t, \mathcal{Q}_t \rangle
+$$
+
 where:
-- $\mathcal{P}_t$: Provider care plan containing itemized orders $\mathcal{O}_t = \{o_1, \dots, o_n\}$ and addressed quality measures $\mathcal{M}_t$.
-- $\mathcal{A}_t$: Payer claims adjudication containing itemized statuses $s(o_i) \in \{\text{APPROVED}, \text{MODIFIED}, \text{DENIED}\}$ and Da Vinci denial codes $c(o_i)$.
-- $\mathcal{Q}_t$: CMS supervisor audit evaluating eCQM measures $\mathcal{G} = \{g_1, \dots, g_k\}$ with statuses $v(g_j) \in \{\text{MET}, \text{OMITTED}, \text{VIOLATED}\}$.
+- $\mathcal{P}_t$: Provider care plan containing itemized orders $\mathcal{O}_t = \lbrace o_1, \dots, o_n \rbrace$ and addressed quality measures $\mathcal{M}_t$.
+- $\mathcal{A}_t$: Payer claims adjudication containing itemized statuses $s(o_i) \in \lbrace \text{APPROVED}, \text{MODIFIED}, \text{DENIED} \rbrace$ and Da Vinci denial codes $c(o_i)$.
+- $\mathcal{Q}_t$: CMS supervisor audit evaluating eCQM measures $\mathcal{G} = \lbrace g_1, \dots, g_k \rbrace$ with statuses $v(g_j) \in \lbrace \text{MET}, \text{OMITTED}, \text{VIOLATED} \rbrace$.
 
 ### 7.2 Convergence Criterion
 
 The negotiation terminates at turn $t^* \le T_{\max}$ if and only if both claims adjudication and clinical quality reach complete consensus:
 
 $$
-\text{Convergence}(S_t) \iff \left( \sum_{o \in \mathcal{O}_t} \mathbb{I}[s(o) = \text{DENIED}] = 0 \right) \bigwedge \left( \sum_{g \in \mathcal{G}} \mathbb{I}[v(g) \in \{\text{OMITTED}, \text{VIOLATED}, \text{OPEN}\}] = 0 \right)
+\text{Convergence}(S_t) \iff \left( \sum_{o \in \mathcal{O}_t} \mathbb{I}[s(o) = \text{DENIED}] = 0 \right) \bigwedge \left( \sum_{g \in \mathcal{G}} \mathbb{I}[v(g) \in \lbrace \text{OMITTED}, \text{VIOLATED}, \text{OPEN} \rbrace] = 0 \right)
 $$
 
 If convergence fails and $t < T_{\max}$, the engine generates a structured revision payload:
@@ -547,6 +872,70 @@ $$
 $$
 
 The Provider Agent executes its Turn 2+ Revision Protocol using $\mathcal{R}_{t+1}$, preventing repeated denials and ensuring quality gap closure.
+
+---
+
+### 7.3 Longitudinal Episode State Transition & Cross-Visit Settlement Mathematics
+
+In Phase-2 longitudinal simulations, an episode of care consists of a sequence of clinical encounters $k \in \lbrace 1, 2, \dots, K \rbrace$ distributed over a 90-day or 365-day trajectory. At each encounter $k$, the negotiation state is augmented with cross-visit **Episodic Memory** $\mathcal{M}_k^{\text{episodic}}$:
+
+$$
+S_k^{\text{longitudinal}} = \langle \mathcal{P}_k, \mathcal{A}_k, \mathcal{Q}_k, \mathcal{M}_k^{\text{episodic}} \rangle
+$$
+
+#### 7.3.1 Episodic Memory State Transition Operator
+Upon intra-encounter convergence at turn $t^*$ for encounter $k$, the deterministic transition operator $\mathcal{T}$ updates episodic memory for subsequent encounter $k+1$:
+
+$$
+\mathcal{M}_{k+1}^{\text{episodic}} = \mathcal{T} \left( \mathcal{M}_k^{\text{episodic}}, S_k^* \right)
+$$
+
+The transition decomposes into four deterministic update components:
+
+1. **Cumulative Episode Expenditure Accumulation:**
+
+$$
+\text{Spend}_{k+1} = \text{Spend}_k + \sum_{o \in \mathcal{O}_k^{\text{approved}}} \text{Allowable\_Charge}(o)
+$$
+
+$$
+\text{Budget\_Remaining}_{k+1} = B_{\text{cap}} - \text{Spend}_{k+1}
+$$
+
+2. **Denial History Propagation:**
+
+$$
+\mathcal{D}_{k+1} = \mathcal{D}_k \cup \left\lbrace (k, o, c(o)) \mid o \in \mathcal{O}_k \wedge s(o) = \text{DENIED} \right\rbrace
+$$
+
+3. **eCQM Longitudinal Quality Gap Carryover:**
+
+$$
+\mathcal{G}_{k+1}^{\text{open}} = \left( \mathcal{G}_k^{\text{open}} \setminus \left\lbrace g \in \mathcal{G} \mid v_k(g) = \text{MET} \right\rbrace \right) \cup \left\lbrace g \in \mathcal{G} \mid v_k(g) \in \lbrace \text{OMITTED}, \text{VIOLATED} \rbrace \right\rbrace
+$$
+
+4. **Safety & Acute Deterioration Flagging:**
+
+$$
+\mathcal{F}_{k+1}^{\text{safety}} = \mathcal{F}_k^{\text{safety}} \cup \left\lbrace f \in \lbrace \text{Readmission}_{30\text{d}}, \text{ED\_Revisit}, \text{Stinting\_Alert} \rbrace \mid \text{Detected}(f, k) \right\rbrace
+$$
+
+#### 7.3.2 Terminal Longitudinal Episode Settlement
+At the conclusion of encounter $K$ (reaching Day 90 for bundled payments or Day 365 for capitation/ACO shared risk), terminal reconciliation is calculated across the full trajectory:
+
+- **Episode Bundled Settlement (Arm 2):**
+
+$$
+\text{Settlement}_{\text{bundle}} = \begin{cases} B_{\text{episode}} - \text{Spend}_K, & \text{if } \left( \frac{\sum_{g \in \mathcal{G}} \mathbb{I}\lbrace g \notin \mathcal{G}_K^{\text{open}} \rbrace}{|\mathcal{G}|} \ge 0.80 \right) \wedge \left( |\mathcal{F}_K^{\text{safety}}| = 0 \right) \\ \min \left( 0, \; B_{\text{episode}} - \text{Spend}_K \right), & \text{otherwise} \end{cases}
+$$
+
+- **Longitudinal Population Capitation Settlement (Arm 4):**
+
+$$
+\text{Settlement}_{\text{capitation}} = \text{Budget}_{\text{capitation}} - \text{Spend}_K - \sum_{v \in \mathcal{F}_K^{\text{safety}}} \Pi(v)
+$$
+
+All agent prompt templates remain strictly static throughout the trajectory ($\text{temperature} = 0.0$, static $\text{prompt\_template\_sha256}$), isolating causal shifts purely to payment policy dynamics and episodic memory accumulation.
 
 ---
 
