@@ -355,11 +355,11 @@ To maintain strict scientific stationarity and causal attribution across simulat
   - `CMS2v12`: Preventive Care and Screening: Screening for Depression and Follow-Up Plan
   - `CMS130v11`: Colorectal Cancer Screening
 - **Scoring & Penalties:**
-  - Calculates `quality_compliance_score` strictly as:
+- Calculates `quality_compliance_score` strictly as:
 
-    $$
-    \text{Quality Compliance Score} = \left( \frac{\text{Count of MET Measures}}{\text{Total Applicable Measures}} \right) \times 100
-    $$
+  $$
+  \text{Quality Compliance Score} = \left( \frac{\text{Count of MET Measures}}{\text{Total Applicable Measures}} \right) \times 100
+  $$
 
   - Assigns Performance Tiers: **Pass** ($\ge 85\%$), **Conditional** ($60\% - 84\%$), or **Non-Compliant** ($< 60\%$).
   - Determines financial adjustments (basis-point penalties up to -2.0% or incentive bonuses up to +2.0% of total allowable claims).
