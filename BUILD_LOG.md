@@ -43,6 +43,13 @@
 - **Summary:** Updated `architecture_design.md` with Section 6 establishing deterministic scientific reproducibility (for npj Digital Medicine evaluation), SQLite WAL / PostgreSQL repository patterns, real-time JSONL trace streaming with post-run Parquet exports, a Docker containerization blueprint (Dockerfile, docker-compose.yml, volume mounts, and CLI commands), and step trace JSON schema. Verified document integrity and Mermaid syntax.
 ---
 
+## [Step 10: Frozen PoC System Context & Lineage Documentation]
+- **User Prompt:** Read frozen PoC files (`mock_data.py`, `prompts.py`, `main.py`, `simulation_report.md`, `architecture_design.md`, `README.md`) and create a concise, authoritative `CONTEXT.md` in the project root documenting experimental design, repository map, data schemas, agent loops, deterministic settlement formulas, and Phase 2 guardrails without modifying any code files.
+- **Files Changed:** `CONTEXT.md`, `BUILD_LOG.md`
+- **Summary:** Created `/home/jie/vbc-agent-platform/CONTEXT.md` providing an authoritative 157-line reference of the frozen PoC baseline across 5 structured sections with end-to-end mathematical traceability from `mock_data.py` to `simulation_report.md`. Verification can be performed by reviewing `CONTEXT.md` for exact terminology, code mappings, and line-item formula alignment.
+---
+
+
 
 
 
