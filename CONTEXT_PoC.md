@@ -2,7 +2,7 @@
 
 **Target Document:** System Architecture Context & Lineage Reference  
 **PoC Codebase Status:** Frozen for Manual Audit (Do Not Modify `.py`/`.ipynb`)  
-**Regulatory Baseline:** 2026 CMS Interoperability Framework (Criteria 7, 8, 9, 19) | HL7® FHIR® Da Vinci (PAS / DEQM) | USCDI v3  
+**Regulatory Baseline:** CMS Interoperability & Prior Authorization Final Rule (`CMS-0057-F`) & Voluntary 2026 CMS Interoperability Framework (Criteria 7, 8, 9, 19) | HL7® FHIR® R4 (Schema-Aligned Simulation: Da Vinci PAS / DEQM) | USCDI v3  
 
 ---
 
@@ -10,10 +10,10 @@
 
 The platform evaluates how payment reform alters clinical decision-making, payer friction, and regulatory quality compliance. It executes a **controlled counterfactual experiment** running a single synthetic Medicare Advantage patient encounter (**Eleanor Vance**, `PT-VBC-84920`) across two distinct financial reimbursement regimes:
 
-- **Arm A: Pure Fee-For-Service (FFS):** Provider incentives favor volume maximization, acute inpatient admissions, and defensive advanced imaging.
+- **Arm A: Pure Fee-For-Service (FFS):** Provider incentives favor volume maximization, premature advanced imaging (contrast knee/spine MRIs), and experimental genomic/biomarker testing.
 - **Arm B: Value-Based Care (VBC / Pay-for-Performance):** Provider incentives favor margin optimization, low-value care elimination, conservative first-line pathways, and mandatory eCQM gap closure.
 
-The experiment isolates the causal impact of financial structures on: (1) provider order composition, (2) payer prior authorization (ePA) approval/denial velocity under Da Vinci PAS, and (3) net financial settlement after CMS quality penalties/bonuses.
+The experiment isolates the causal impact of financial structures on: (1) provider order composition, (2) payer prior authorization (ePA) approval/denial outcomes and negotiation turns under Da Vinci PAS, and (3) net financial settlement after CMS quality penalties/bonuses.
 
 ---
 

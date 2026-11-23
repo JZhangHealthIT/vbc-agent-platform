@@ -49,6 +49,30 @@
 - **Summary:** Created `/home/jie/vbc-agent-platform/CONTEXT.md` providing an authoritative 157-line reference of the frozen PoC baseline across 5 structured sections with end-to-end mathematical traceability from `mock_data.py` to `simulation_report.md`. Verification can be performed by reviewing `CONTEXT.md` for exact terminology, code mappings, and line-item formula alignment.
 ---
 
+## [Step 11: Plain-English Glossary & Regulatory Standards Guide]
+- **User Prompt:** Update `/home/jie/vbc-agent-platform/CONTEXT_PoC.md` by appending Section 6 ("Plain-English Glossary & Regulatory Standards Guide (For Non-Healthcare Readers)") organized into 4 tables with 3 columns, unabbreviated names on first mention, zero healthcare jargon, and concrete PoC grounding without touching any code files.
+- **Files Changed:** `CONTEXT_PoC.md`, `BUILD_LOG.md`
+- **Summary:** Appended Section 6 to `CONTEXT_PoC.md` containing four structured markdown tables (Payment Models, Quality Measurement, Interoperability Standards, and Clinical Vocabularies/Shorthand) mapping every domain concept to its concrete role in the PoC. Verified that Sections 1–5 remain intact and no code files were modified.
+---
+
+## [Step 12: Refine Regulatory Citations and Platform Scope in README.md]
+- **User Prompt:** Update only the opening introduction of `README.md` to accurately distinguish `CMS-0057-F`, the voluntary `2026 CMS Interoperability Framework` criteria, `ONC HTI-1`, and `ONC HTI-4`; clarify that the platform is a deterministic Python + LLM simulation schema-aligned with HL7 FHIR Da Vinci PAS/DEQM rather than a live FHIR server; align the VBC description with what the PoC computes; and keep code files untouched.
+- **Files Changed:** `README.md`, `BUILD_LOG.md`
+- **Summary:** Revised the opening introduction of `README.md` before the architecture section to properly attribute regulatory and interoperability authorities, clarify the simulation's architectural alignment versus live server implementation, and update the VBC arm label to "Quality-Weighted Pay-for-Performance". Verified that no code or data files were modified.
+---
+
+## [Step 13: Audit and Align Architecture Design Specification]
+- **User Prompt:** Audit `architecture_design.md` against frozen PoC code (`main.py`, `prompts.py`, `mock_data.py`), fix the top metadata block (model ID, FHIR version, regulatory baseline), conduct a full-document drift audit, and label all unimplemented items as `[Phase 2 Roadmap]` or `[Industry Background]` without touching any code files.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Updated `architecture_design.md` top metadata block with exact Gemini parameters and regulatory references, labeled all Phase 2 extensions (5-arm spectrum, PyHealth/data_loader, episodic memory, HITL medical director review, Docker persistence, and cross-visit settlement equations) as `[Phase 2 Roadmap]`, and corrected Section 10 numbering. Verified that all code files remain strictly untouched.
+---
+
+## [Step 14: Precision Refinements to CONTEXT_PoC.md]
+- **User Prompt:** Inspect `mock_data.py`, `prompts.py`, and `main.py` in read-only mode, and apply precision fixes to Section 1 and header of `CONTEXT_PoC.md` (replace acute inpatient admissions with modeled high-cost outpatient behaviors, update approval/denial velocity to outcomes and negotiation turns, and specify HL7 FHIR R4 schema-aligned simulation with CMS-0057-F in header).
+- **Files Changed:** `CONTEXT_PoC.md`, `BUILD_LOG.md`
+- **Summary:** Updated `CONTEXT_PoC.md` header to cite `CMS-0057-F` and `HL7® FHIR® R4 (Schema-Aligned Simulation: Da Vinci PAS / DEQM)`, refined Arm A description to focus on premature advanced imaging and experimental biomarker testing, and updated metrics focus to approval/denial outcomes and negotiation turns. Verified that zero code or notebook files were modified.
+---
+
 
 
 

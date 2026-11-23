@@ -1,8 +1,11 @@
 # Multi-Agent Value-Based Care (VBC) Simulation Platform
 
-An autonomous, multi-turn clinical negotiation sandbox benchmarking hospital billing behavior, payer claims adjudication, and CMS quality compliance under **Fee-For-Service (FFS)** versus **Value-Based Care (VBC / Capitation)** payment regimes.
+An autonomous, multi-turn clinical negotiation sandbox benchmarking hospital billing behavior, payer claims adjudication, and CMS quality compliance under **Fee-For-Service (FFS)** versus **Value-Based Care (VBC / Quality-Weighted Pay-for-Performance)** payment regimes.
 
-The platform is directly grounded in the **2026 CMS Interoperability & Prior Authorization Framework** (ONC HTI-1 / HTI-2 Criteria 7, 8, 9, 13, 19) and **HL7® FHIR® Da Vinci Implementation Guides** (Prior Authorization Support [PAS] and Data Exchange for Quality Measures [DEQM]).
+The platform is a multi-agent simulation engine combining deterministic Python financial/quality calculations with LLM clinical reasoning. It is schema-aligned with **HL7® FHIR® Da Vinci Implementation Guides** (Prior Authorization Support [PAS] and Data Exchange for Quality Measures [DEQM])—simulating synthetic multi-turn interactions rather than hosting a live FHIR API server. Its operational rules and agent personas reflect distinct federal authorities and interoperability initiatives:
+- **CMS Interoperability and Prior Authorization Final Rule (`CMS-0057-F`)**: Federal mandates enforcing electronic prior authorization (ePA) integration, standardized machine-readable denial reason codes, and binding decision turnarounds.
+- **Voluntary 2026 CMS Interoperability Framework Criteria**: Architectural alignment with Criterion 7 (Delegated Technology & ePA), Criterion 8 (Open Quality Gap Queries via DEQM), Criterion 9 (Claims-Based Encounter Access), Criterion 13 (Price Transparency Machine-Readable Files), and Criterion 19 (Provider/Payer Network Scorecard).
+- **ONC Health Data, Technology, and Interoperability Regulations (`HTI-1` and `HTI-4`)**: Federal standards establishing clinical data baselines (USCDI v3), decision support / algorithm transparency, and standardized electronic health data exchange.
 
 ---
 
