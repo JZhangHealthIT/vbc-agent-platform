@@ -73,6 +73,12 @@
 - **Summary:** Updated `CONTEXT_PoC.md` header to cite `CMS-0057-F` and `HL7® FHIR® R4 (Schema-Aligned Simulation: Da Vinci PAS / DEQM)`, refined Arm A description to focus on premature advanced imaging and experimental biomarker testing, and updated metrics focus to approval/denial outcomes and negotiation turns. Verified that zero code or notebook files were modified.
 ---
 
+## [Step 15: Add Technical Note on CMS Supervisor Denominator Lock to CONTEXT_PoC.md]
+- **User Prompt:** Append a new technical note section to the very end of `CONTEXT_PoC.md` documenting Phase 2 Guardrail — Locking the CMS Supervisor eCQM Denominator with observed PoC behavior and drop-in Python patch without modifying existing content or editing code files.
+- **Files Changed:** `CONTEXT_PoC.md`, `BUILD_LOG.md`
+- **Summary:** Appended Section "Technical Note: Phase 2 Guardrail — Locking the CMS Supervisor eCQM Denominator" to the end of `CONTEXT_PoC.md` detailing the LLM-as-a-judge denominator drift observed in FFS Turns 2–3 and providing the ready-to-use drop-in Python patch for Phase 2 hardening. Verified that all existing sections and code files remain untouched.
+---
+
 
 
 

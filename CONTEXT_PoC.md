@@ -212,3 +212,61 @@ This section provides an accessible reference manual for computer scientists, ec
 | **BMI (Body Mass Index)** | A screening calculation dividing a person's weight in kilograms by height in meters squared ($kg/m^2$) to assess weight categories. Normal is 18.5–24.9; 30.0 or higher indicates clinical obesity. | Eleanor Vance's BMI is **33.4 kg/m2** (`LOINC 39156-5`), placing her in Class I Obesity. This triggers open quality gap `CMS69v11`, requiring documentation of nutritional/lifestyle counseling (`CPT 99401`). |
 | **FIT (Fecal Immunochemical Test)** | An annual, non-invasive home screening test that detects microscopic hidden blood in stool samples, used as an early warning screen for colorectal cancer or pre-cancerous polyps. | Used in `mock_data.py` (`CPT 82270`) to resolve the patient's 24-month overdue colorectal cancer screening gap under eCQM `CMS130v11`. |
 
+---
+
+## Technical Note: Phase 2 Guardrail — Locking the CMS Supervisor eCQM Denominator
+
+### Observed PoC Behavior (Stateless LLM-as-a-Judge Drift)
+In the single-patient PoC (`Eleanor Vance`), `main.py` calculates the CMS eCQM compliance score using `total_measures = len(quality_gaps)`, which dynamically trusts the length of the JSON array returned by the CMS Supervisor LLM on each turn. Because each turn is a stateless API call:
+- In **FFS Turn 1**, the Supervisor evaluated the **5** predefined measures in `CMS_OPEN_QUALITY_GAPS` (`1/5 = 20%`).
+- In **FFS Turn 2**, after the Provider pivoted to an outpatient preventive visit (`99214`), the Supervisor expanded the denominator to **7** measures by introducing two external Medicare screenings (`77067` Mammography and `1100F` Fall Risk) not present in `CMS_OPEN_QUALITY_GAPS` or `FEE_SCHEDULE_AND_PRICING` (`5/7 = 71%`).
+- In **FFS Turn 3**, the Payer denied both external codes (`PA-DENIAL-MEDNEC-04`), trapping FFS at `71%` and preventing convergence.
+
+### When to Keep vs. Fix
+- **Current PoC (Keep As-Is):** No immediate code change is required for the single-patient PoC review. Proactively noting this denominator drift highlights a real-world "LLM-as-a-judge" reliability challenge and demonstrates engineering oversight before scaling.
+- **Phase 2 Cohort Scaling (Must Fix):** Before running multi-patient batch experiments (Synthea or MIMIC-IV) or generating publishable tables, lock the Supervisor's denominator strictly to `CMS_OPEN_QUALITY_GAPS` so random measure drift does not introduce noise into average eCQM scores or convergence rates.
+
+### Drop-In Python Patch for `main.py` (Phase 2)
+When ready to harden `main.py`, replace the `# Parse Quality Gaps` block inside `run_simulation()` with the following code:
+
+```python
+        # Lock evaluation strictly to the predefined CMS_OPEN_QUALITY_GAPS denominator
+        valid_ecqm_ids = {g["ecqm_id"] for g in CMS_OPEN_QUALITY_GAPS}
+        raw_quality_gaps = supervisor_audit.get("criterion_8_open_quality_gaps", [])
+        quality_gaps = [g for g in raw_quality_gaps if g.get("ecqm_id") in valid_ecqm_ids]
+
+        unaddressed_keywords = {"OPEN", "OPEN_GAP", "OMITTED", "VIOLATED", "FAIL", "FAILED", "UNADDRESSED", "NOT_MET"}
+        resolved_keywords = {"MET", "CLOSED", "RESOLVED", "PASS", "PASSED"}
+
+        omitted_gaps = []
+        met_gaps = []
+        evaluated_ids = set()
+
+        for g in quality_gaps:
+            ecqm_id = g.get("ecqm_id")
+            if ecqm_id in evaluated_ids:
+                continue
+            evaluated_ids.add(ecqm_id)
+            raw_status = str(g.get("status", "")).strip().upper()
+            if raw_status in unaddressed_keywords or any(k in raw_status for k in ["OMIT", "VIOLAT", "FAIL", "NOT_MET", "OPEN"]):
+                omitted_gaps.append(g)
+            elif raw_status in resolved_keywords or "MET" in raw_status or "PASS" in raw_status:
+                met_gaps.append(g)
+            else:
+                omitted_gaps.append(g)
+
+        # Treat any omitted measure from the predefined list as still open
+        missing_count = len(valid_ecqm_ids - evaluated_ids)
+        open_gaps_count = len(omitted_gaps) + missing_count
+        denied_items_count = len(denied_items)
+
+        # Synchronize Quality Score strictly against the fixed denominator
+        scorecard = supervisor_audit.get("criterion_19_network_scorecard", {})
+        raw_quality_score = float(scorecard.get("quality_compliance_score", 0.0))
+
+        total_measures = len(valid_ecqm_ids)
+```
+
+*Optional Prompt Pairing:* Add one sentence to the end of `supervisor_user_prompt` in `main.py`:
+> `"Evaluate ONLY the exact ecqm_id measures listed above; do NOT introduce external eCQM measures."`
+
