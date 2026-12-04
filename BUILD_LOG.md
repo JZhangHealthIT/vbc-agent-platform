@@ -85,6 +85,12 @@
 - **Summary:** Replaced `architecture_design.md` with the streamlined v2.0 specification featuring a single neutral Provider prompt, hard 20-minute encounter time budget and PA administrative friction costs, deterministic Python P&L ledger, collapsed 3-arm policy spectrum (Pure FFS, P4P, Capitation), and lightweight Synthea/Pydantic v2/Parquet/DuckDB analytical persistence architecture. Verification can be performed by reviewing the updated document against v2.0 design requirements.
 ---
 
+## [Step 17: Architecture Design Specification v2.1 Upgrade — HCP-LAN APM Framework]
+- **User Prompt:** Keep `architecture_design.md` at v2.1 (HCP-LAN APM Framework: Cat 1, 2C, 4B, 4N ablation; neutral provider prompt; 20-min visit time cap; PA friction cost; locked eCQM denominator; deterministic Python P&L ledger), append build log entry, stage, commit, and push only updated Markdown files to origin main.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Upgraded `architecture_design.md` to version 2.1.0 formalizing the HCP-LAN APM 4-arm ablation matrix (Cat 1 Pure FFS, Cat 2C Quality-Weighted P4P, Cat 4B Comprehensive Capitation with anti-stinting clawbacks, and Cat 4N Pure Capitation control), embedding the single neutral Provider prompt with a 20-minute visit time budget and PA friction costs ($c_{\text{admin}}$), integrating the locked eCQM denominator guardrail into the CMS Auditor, and providing deterministic Python P&L ledger accounting formulas across all four contracts. Verification can be performed by reviewing `architecture_design.md` for document version 2.1.0 and HCP-LAN policy alignment.
+---
+
 
 
 
