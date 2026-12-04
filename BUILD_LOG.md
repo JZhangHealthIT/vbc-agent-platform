@@ -79,6 +79,13 @@
 - **Summary:** Appended Section "Technical Note: Phase 2 Guardrail — Locking the CMS Supervisor eCQM Denominator" to the end of `CONTEXT_PoC.md` detailing the LLM-as-a-judge denominator drift observed in FFS Turns 2–3 and providing the ready-to-use drop-in Python patch for Phase 2 hardening. Verified that all existing sections and code files remain untouched.
 ---
 
+## [Step 16: Architecture Design Specification v2.0 Upgrade]
+- **User Prompt:** Replace contents of `architecture_design.md` with the v2.0 specification, follow build logging, stage, commit, and push to origin main.
+- **Files Changed:** `architecture_design.md`, `BUILD_LOG.md`
+- **Summary:** Replaced `architecture_design.md` with the streamlined v2.0 specification featuring a single neutral Provider prompt, hard 20-minute encounter time budget and PA administrative friction costs, deterministic Python P&L ledger, collapsed 3-arm policy spectrum (Pure FFS, P4P, Capitation), and lightweight Synthea/Pydantic v2/Parquet/DuckDB analytical persistence architecture. Verification can be performed by reviewing the updated document against v2.0 design requirements.
+---
+
+
 
 
 
