@@ -103,7 +103,9 @@ All three arms run on the **same encounter engine** and **same Synthea patient c
 
 For any encounter terminating at turn $t^* \le 3$, Python computes the clinic's net margin deterministically:
 
-$$\text{Net Margin} = \text{Base Settlement} - \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Delivery Cost}(o) - \left( N_{\text{denied\_items}} \times c_{\text{admin}} \right) + \text{Policy Adjustment}$$
+$$
+\text{Net Margin} = \text{Base Settlement} - \sum_{o \in \mathcal{O}_{\text{approved}}} \text{Delivery Cost}(o) - \left( N_{\text{denied items}} \times c_{\text{admin}} \right) + \text{Policy Adjustment}
+$$
 
 * **Arm 0 (Pure FFS):**
 
