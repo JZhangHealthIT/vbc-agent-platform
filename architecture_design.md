@@ -82,7 +82,7 @@ To eliminate prompt-induced stereotyping (where an LLM plays a caricature of "gr
 1. **Encounter Time Budget ($T_{\text{visit}} = 20\text{ min}$):** Every orderable CPT/LOINC item in the fee schedule carries a realistic clinician time cost $\tau(o)$ (e.g., complex imaging workup = 10 min; preventive screening & counseling = 6 min). Total ordered time cannot exceed $T_{\text{visit}}$, forcing real opportunity-cost trade-offs between high-margin procedures and preventive eCQM closure.
 2. **Administrative Friction Cost ($c_{\text{admin}}$):** Each PA denial that triggers a revision/appeal turn incurs a fixed deterministic staff/compute overhead (e.g., $c_{\text{admin}} = \$35\text{ per denied order}$), capturing real-world RCM retry costs.
 3. **Prospective vs. Retrospective Quality Distinction:** During Turns 1–3, the CMS agent acts as a **prospective care-gap auditor** (Da Vinci DEQM `$care-gaps` proxy) checking whether the care plan addresses baseline open gaps. At encounter close, Python computes the final eCQM compliance score and financial settlement.
-
+4. **Locked eCQM Denominator (Anti-Judge-Drift Guardrail):** The CMS agent is restricted to evaluating only the patient's predefined baseline `valid_ecqm_ids`. Python (`ledger.py`) strips any external/hallucinated measures, treats omitted baseline IDs as `OMITTED`, and deterministically computes `eCQM Score = met / len(valid_ecqm_ids)`.
 
 
 ---
