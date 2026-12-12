@@ -38,3 +38,11 @@ ENV/
 *.swp
 *.swo
 .DS_Store
+
+# VBC Wind Tunnel local execution artifacts & large datasets
+windtunnel/runs/*
+!windtunnel/runs/.gitkeep
+windtunnel/data/cohorts/
+*.parquet
+*.duckdb
+*.sqlite
