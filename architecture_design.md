@@ -173,9 +173,9 @@ To ground simulated encounter behaviors in empirical patient outcomes without in
 | Proxy Metric | Python Formula / Logic | Benchmark Target | Empirical Policy Interpretation |
 | :--- | :--- | :--- | :--- |
 | `access_delay_proxy` | Binary indicator: $1$ if any clinically indicated order experienced a Turn 1 PA denial or remained unapproved at $t^*$, else $0$. | **MCBS** (Delayed or forgone care due to cost/prior authorization)<br/>**CAHPS** (Getting Needed Care score) | Measures patient-facing friction and access obstruction resulting from payer utilization management. |
-| `unmet_need_rate` | $\frac{\lvert \mathcal{O}_{\text{omitted}} \cap (\mathcal{S}_{\text{mandatory}} \cup \mathcal{U}_{\text{unmeasured}}) \rvert}{\lvert \mathcal{S}_{\text{mandatory}} \cup \mathcal{U}_{\text{unmeasured}} \rvert}$ | **MCBS** (Unable to get needed medical care)<br/>*Stinting audit* | Quantifies undertreatment and Goodhart gaming; detects if capitation causes omission of unmeasured but necessary care. |
+| `unmet_need_rate` | $\frac{n_{\text{omitted}}}{n_{\text{indicated}}}$ (0 if denominator is 0), covering mandatory safety and unmeasured needs | MCBS (Unable to get needed medical care) — stinting audit | Quantifies undertreatment and Goodhart gaming when capitation omits unmeasured but necessary care. |
 | `preventive_closure_rate` | $\text{eCQM Score} = \frac{N_{\text{closed gaps}}}{N_{\text{valid eCQMs}}}$ (locked denominator) | **CAHPS / HEDIS** (Preventive screening & chronic monitoring rates) | Tracks quality performance on standardized clinical quality measures across contract arms. |
-| `communication_time_share` | $\frac{\sum_{o \in \mathcal{O}_{\text{counseling}}} \tau(o)}{T_{\text{visit}}}$ (with $T_{\text{visit}} = 20\text{ min}$) | **CAHPS** (Doctor explained things clearly / spent enough time with patient) | Proxies visit depth and patient-centered counseling time vs. procedural throughput. |
+| `communication_time_share` | $\frac{\sum_{o \in \mathcal{O}_{\text{counseling}}} \tau(o)}{T_{\text{visit}}}$ ($T_{\text{visit}} = 20\text{ min}$) | CAHPS (Doctor explained things clearly / spent enough time) | Proxies visit depth and patient-centered counseling time vs. procedural throughput. |
 
 ### Optional 2×2 Experimental Factor: API Transparency
 
@@ -205,7 +205,8 @@ All inter-agent messages are validated via **Pydantic v2** models (`response_mim
 ### Deterministic Rational Optimizer Baseline (`src/baselines.py`)
 
 To establish an analytical control against which LLM decision-making can be evaluated, `src/baselines.py` implements a deterministic knapsack optimizer:
-- For each `PatientCase` and contract arm, it calculates the mathematically optimal, profit-maximizing bundle of approved orders subject to the hard 20-minute visit constraint:
+- For each `PatientCase` and contract arm, it computes the mathematically optimal, profit-maximizing order bundle (accounting for deterministic Payer coverage rules) subject to the hard 20-minute visit cap:
+
   $$\max_{\mathcal{O} \subseteq \mathcal{M}_{\text{candidate}}} \text{Net Margin}(\mathcal{O}) \quad \text{subject to} \quad \sum_{o \in \mathcal{O}} \tau(o) \le 20\text{ min}$$
 - This provides an empirical ceiling for economic rationality, allowing researchers to evaluate whether LLM agent behaviors (e.g., FFS volume expansion or Cat 4B stinting) stem from bounded heuristic reasoning or approach full economic optimization alongside the clinical guideline gold standard.
 
