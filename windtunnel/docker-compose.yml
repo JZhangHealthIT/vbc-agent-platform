@@ -1,0 +1,19 @@
+services:
+  windtunnel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: vbc-windtunnel:pilot
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./src:/app/src
+      - ./config:/app/config
+      - ./scripts:/app/scripts
+      - ./tests:/app/tests
+      - ./data:/app/data
+      - ./runs:/app/runs
+      - ../.git:/app/.git:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
