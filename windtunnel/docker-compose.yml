@@ -14,6 +14,7 @@ services:
       - ./tests:/app/tests
       - ./data:/app/data
       - ./runs:/app/runs
+      - ./experiments:/app/experiments
       - ../.git:/app/.git:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -4,12 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vbc-windtunnel"
-version = "0.1.0"
-description = "Deterministic guardrails and multi-agent VBC outpatient policy simulation"
+version = "0.2.0"
+description = "Reproducible multi-agent Value-Based Care policy wind tunnel"
 requires-python = ">=3.11"
 dependencies = [
-    "pydantic>=2.7,<3.0",
+    "pydantic>=2.8,<3.0",
     "pyyaml>=6.0",
+    "langgraph>=0.2",
+    "litellm>=1.50",
+    "duckdb>=1.1",
 ]
 
 [project.optional-dependencies]
