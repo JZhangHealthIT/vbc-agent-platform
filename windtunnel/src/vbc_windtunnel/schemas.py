@@ -309,3 +309,90 @@ class IngestionReport(BaseModel):
     row_counts: dict[str, int]
     sha256_hashes: dict[str, str]
     quality_flag_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class CohortCriterionSpec(BaseModel):
+    """Named SQL eligibility predicate evaluated sequentially during Gold cohort selection."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    sql_predicate: str = Field(..., min_length=1)
+
+
+class CohortStratumSpec(BaseModel):
+    """Target sampling quota for a clinical complexity stratum."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    stratum_key: ComplexityTier
+    description: str = Field(default="")
+    target_quota: int = Field(..., ge=0)
+
+
+class CohortSpec(BaseModel):
+    """Declarative cohort sampling specification loaded from config/cohort_spec.yaml."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    cohort_id: str = Field(..., min_length=1)
+    description: str = Field(default="")
+    seed: int
+    source_view: str = Field(default="patient_episodes", min_length=1)
+    stratum_column: str = Field(default="complexity_tier", min_length=1)
+    hash_delimiter: str = Field(default=":", min_length=1)
+    eligibility_criteria: list[CohortCriterionSpec] = Field(default_factory=list)
+    strata: list[CohortStratumSpec] = Field(..., min_length=1)
+
+
+class EligibilityStepAudit(BaseModel):
+    """Stepwise inclusion/exclusion count for a single named criterion."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    step_order: int = Field(..., ge=1)
+    criterion_name: str
+    description: str
+    sql_predicate: str
+    input_count: int = Field(..., ge=0)
+    excluded_count: int = Field(..., ge=0)
+    remaining_count: int = Field(..., ge=0)
+
+
+class StratumAudit(BaseModel):
+    """Per-stratum availability, quota, selection count, and shortfall audit record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stratum_order: int = Field(..., ge=1)
+    stratum_key: str
+    description: str
+    available_count: int = Field(..., ge=0)
+    target_quota: int = Field(..., ge=0)
+    selected_count: int = Field(..., ge=0)
+    shortfall: bool
+    selected_patient_ids: list[str] = Field(default_factory=list)
+
+
+class CohortManifest(BaseModel):
+    """Provenance, eligibility funnel, stratum accounting, and SHA-256 manifest for Gold cohorts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cohort_id: str
+    description: str
+    seed: int
+    hash_expression: str
+    duckdb_version: str
+    cohort_spec_sha256: str = Field(..., min_length=64, max_length=64)
+    silver_input_hashes: dict[str, str]
+    cohort_parquet_sha256: str = Field(..., min_length=64, max_length=64)
+    total_silver_patients: int = Field(..., ge=0)
+    total_excluded_patients: int = Field(..., ge=0)
+    total_eligible_patients: int = Field(..., ge=0)
+    total_target_quota: int = Field(..., ge=0)
+    total_selected_patients: int = Field(..., ge=0)
+    has_quota_shortfall: bool
+    eligibility_funnel: list[EligibilityStepAudit]
+    strata: list[StratumAudit]

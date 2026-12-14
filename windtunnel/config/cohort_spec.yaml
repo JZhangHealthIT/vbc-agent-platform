@@ -1,0 +1,41 @@
+# Declarative cohort eligibility criteria, complexity tier thresholds, and stratified quotas
+# Calibrated to Silver Synthea FHIR R4 pool (112 patients; 83 living adult primary-care patients)
+cohort_id: pilot_v1_n10
+description: "10-patient outpatient primary-care pilot cohort stratified across low, moderate, and high clinical complexity tiers"
+seed: 42
+hash_salt: vbc_windtunnel_pilot_v1
+source_view: silver_patient_episodes
+
+# Stepwise eligibility rules evaluated in order against `silver_patient_episodes`
+eligibility_criteria:
+  - name: living_patient
+    description: "Exclude deceased patients prior to outpatient encounter simulation"
+    sql_predicate: "NOT is_deceased"
+  - name: adult_primary_care_age
+    description: "Include adult outpatient primary-care patients aged 18 years and older"
+    sql_predicate: "age_years IS NOT NULL AND age_years >= 18"
+  - name: ambulatory_history_present
+    description: "Require at least one historical ambulatory outpatient encounter (AMB)"
+    sql_predicate: "ambulatory_encounter_count >= 1"
+  - name: locked_ecqm_denominator_present
+    description: "Require at least one applicable locked CMS eCQM denominator measure"
+    sql_predicate: "len(valid_ecqm_ids) >= 1"
+
+# Clinical complexity tier thresholds calibrated to eligible pool chronic_condition_count distribution:
+#   low      (0-1 chronic conditions): 24 eligible -> target_n: 3
+#   moderate (2-3 chronic conditions): 18 eligible -> target_n: 3
+#   high     (>=4 chronic conditions): 41 eligible -> target_n: 4
+#   total eligible: 83 -> target N = 10
+strata:
+  - tier: low
+    description: "Low clinical complexity (0-1 active chronic clinical conditions)"
+    sql_condition: "chronic_condition_count <= 1"
+    target_n: 3
+  - tier: moderate
+    description: "Moderate clinical complexity (2-3 active chronic clinical conditions)"
+    sql_condition: "chronic_condition_count >= 2 AND chronic_condition_count <= 3"
+    target_n: 3
+  - tier: high
+    description: "High clinical complexity (>=4 active chronic clinical conditions)"
+    sql_condition: "chronic_condition_count >= 4"
+    target_n: 4

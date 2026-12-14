@@ -1,0 +1,365 @@
+# Declarative field, terminology, eCQM, and complexity crosswalk for Synthea FHIR R4 (US Core / USCDI v3)
+source_system: synthea_fhir_r4
+reference_date: "2026-12-01"
+
+non_patient_bundle_prefixes:
+  - hospitalInformation
+  - practitionerInformation
+
+fhir_uris:
+  us_core_race: "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race"
+  us_core_ethnicity: "http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity"
+  us_core_birthsex: "http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex"
+  synthea_qaly: "http://synthetichealth.github.io/synthea/quality-adjusted-life-years"
+  synthea_daly: "http://synthetichealth.github.io/synthea/disability-adjusted-life-years"
+  mrn_type_code: "MR"
+  ambulatory_class_codes:
+    - AMB
+    - WELLNESS
+  acute_utilization_class_codes:
+    - EMER
+    - IMP
+    - ACUTE
+
+observation_loinc:
+  blood_pressure_panel:
+    - "85354-9"
+    - "55284-4"
+  systolic_bp:
+    - "8480-6"
+  diastolic_bp:
+    - "8462-4"
+  hba1c:
+    - "4548-4"
+    - "17856-6"
+    - "4549-2"
+  bmi:
+    - "39156-5"
+  egfr:
+    - "33914-3"
+    - "48642-3"
+    - "48643-1"
+    - "62238-1"
+    - "98979-8"
+  phq2:
+    - "55758-7"
+    - "55757-9"
+  ldl_cholesterol:
+    - "18262-6"
+    - "13457-7"
+    - "2089-1"
+  potassium:
+    - "6298-4"
+    - "2823-3"
+  colorectal_screening:
+    - "27396-1"
+    - "58453-2"
+    - "29771-3"
+    - "14563-1"
+  breast_screening:
+    - "24606-6"
+  fall_risk_screening:
+    - "73830-2"
+    - "52552-7"
+    - "59454-9"
+
+# Non-clinical SDOH, administrative, pregnancy-history, and dental findings excluded from chronic disease counts
+non_clinical_condition_exclusions:
+  codes:
+    - "314529007"  # Medication review due (situation)
+    - "73595000"   # Stress (finding)
+    - "160903007"  # Full-time employment (finding)
+    - "160904001"  # Part-time employment (finding)
+    - "423315002"  # Limited social contact (finding)
+    - "422650009"  # Social isolation (finding)
+    - "741062008"  # Not in labor force (finding)
+    - "73438004"   # Unemployed (finding)
+    - "224299000"  # Received higher education (finding)
+    - "473461003"  # Educated to high school level (finding)
+    - "224295006"  # Only received primary school education (finding)
+    - "706893006"  # Victim of intimate partner abuse (finding)
+    - "424393004"  # Reports of violence in the environment (finding)
+    - "72892002"   # Normal pregnancy (finding)
+    - "266948004"  # Has a criminal record (finding)
+    - "105531004"  # Housing unsatisfactory (finding)
+    - "160693006"  # Lack of access to transportation (finding)
+    - "266934004"  # Transport problem (finding)
+    - "446654005"  # Refugee (person)
+    - "224362002"  # Serving in military service (finding)
+    - "66557003"   # Gingivitis (disorder)
+    - "18718003"   # Gingival disease (disorder)
+    - "109570002"  # Primary dental caries (disorder)
+  display_substrings:
+    - "(situation)"
+    - "(person)"
+    - "employment"
+    - "educated"
+    - "education"
+    - "labor force"
+    - "unemployed"
+    - "social contact"
+    - "social isolation"
+    - "housing"
+    - "transportation"
+    - "transport problem"
+    - "criminal record"
+    - "intimate partner"
+    - "violence in the environment"
+    - "military service"
+    - "dental"
+    - "gingiv"
+    - "tooth"
+    - "teeth"
+    - "molars"
+    - "alveol"
+    - "normal pregnancy"
+
+# Normalized chronic clinical domains (SNOMED CT codes + display keyword patterns)
+chronic_condition_domains:
+  hypertension:
+    codes:
+      - "59621000"
+      - "38341003"
+    keywords:
+      - "hypertension"
+  diabetes:
+    codes:
+      - "44054006"
+      - "46635009"
+      - "127013003"
+      - "157141000119108"
+      - "90781000119102"
+      - "368581000119106"
+      - "422034002"
+      - "1551000119108"
+    keywords:
+      - "diabetes mellitus"
+      - "diabetic"
+  prediabetes_metabolic:
+    codes:
+      - "714628002"
+      - "237602007"
+      - "80394007"
+    keywords:
+      - "prediabetes"
+      - "metabolic syndrome"
+      - "hyperglycemia"
+  ckd:
+    codes:
+      - "431855005"
+      - "431856006"
+      - "431857002"
+      - "433144002"
+      - "433146000"
+      - "709044004"
+      - "46177005"
+    keywords:
+      - "chronic kidney disease"
+      - "end-stage renal"
+      - "renal failure"
+  cardiovascular:
+    codes:
+      - "414545008"
+      - "88805009"
+      - "22298006"
+      - "57054005"
+      - "703213009"
+      - "49436004"
+      - "230690007"
+      - "53741008"
+    keywords:
+      - "ischemic heart"
+      - "coronary"
+      - "congestive heart failure"
+      - "heart failure"
+      - "myocardial infarction"
+      - "atrial fibrillation"
+      - "cerebrovascular"
+      - "stroke"
+  dyslipidemia:
+    codes:
+      - "55822004"
+      - "302870006"
+      - "13644009"
+    keywords:
+      - "hyperlipidemia"
+      - "hypertriglyceridemia"
+      - "hypercholesterolemia"
+      - "dyslipidemia"
+  obesity:
+    codes:
+      - "162864005"
+      - "408512008"
+      - "414916001"
+    keywords:
+      - "body mass index 30+"
+      - "obesity"
+  hematologic:
+    codes:
+      - "271737000"
+    keywords:
+      - "anemia"
+  musculoskeletal_pain:
+    codes:
+      - "239873007"
+      - "239872002"
+      - "396275006"
+      - "64859006"
+      - "278860009"
+      - "82423001"
+      - "203082005"
+      - "279039007"
+      - "57676002"
+    keywords:
+      - "osteoarthritis"
+      - "osteoporosis"
+      - "rheumatoid arthritis"
+      - "chronic pain"
+      - "chronic low back pain"
+      - "chronic neck pain"
+      - "fibromyalgia"
+  respiratory_sleep:
+    codes:
+      - "73430006"
+      - "78275009"
+      - "195967001"
+      - "233678006"
+      - "13645005"
+      - "63480004"
+    keywords:
+      - "sleep apnea"
+      - "asthma"
+      - "chronic obstructive"
+      - "chronic sinusitis"
+      - "chronic bronchitis"
+  behavioral_neuro:
+    codes:
+      - "80583007"
+      - "35489007"
+      - "370143000"
+      - "128613002"
+      - "37796009"
+      - "65120004"
+      - "5602001"
+      - "191816009"
+    keywords:
+      - "anxiety"
+      - "depress"
+      - "seizure"
+      - "migraine"
+      - "sleep disorder"
+      - "opioid abuse"
+      - "dependent drug abuse"
+      - "alzheimer"
+      - "dementia"
+  oncology:
+    codes:
+      - "254637007"
+      - "93870000"
+      - "254837009"
+      - "363406005"
+      - "94260004"
+    keywords:
+      - "carcinoma"
+      - "malignant neoplasm"
+      - "cancer"
+      - "polyp of colon"
+
+complexity_tier_rules:
+  high_acuity_domains:
+    - cardiovascular
+    - ckd
+    - diabetes
+    - oncology
+  # Tier assignment rules evaluated top-down:
+  # - high: chronic_domain_count >= 4 OR (chronic_domain_count >= 2 AND has_high_acuity_domain) OR high_acuity_domain_count >= 2
+  # - moderate: chronic_domain_count >= 2 OR has_high_acuity_domain
+  # - low: otherwise (0-1 low-acuity chronic domains)
+  high_min_chronic_domains: 4
+  high_min_domains_with_high_acuity: 2
+  high_min_high_acuity_domains: 2
+  moderate_min_chronic_domains: 2
+
+# Locked 7 CMS eCQM denominator & baseline care-gap evaluation rules
+ecqm_rules:
+  lookback_days_annual: 365
+  measures:
+    CMS69v11:
+      min_age: 18
+      max_age: null
+      female_only: false
+      required_domains: []
+      gap_type: bmi
+      bmi_normal_min: 18.5
+      bmi_normal_max: 25.0
+    CMS2v12:
+      min_age: 12
+      max_age: null
+      female_only: false
+      required_domains: []
+      gap_type: phq2
+      phq2_positive_threshold: 3.0
+    CMS165v11:
+      min_age: 18
+      max_age: 85
+      female_only: false
+      required_domains:
+        - hypertension
+      gap_type: blood_pressure
+      systolic_control_max: 139.9
+      diastolic_control_max: 89.9
+    CMS122v11:
+      min_age: 18
+      max_age: 75
+      female_only: false
+      required_domains:
+        - diabetes
+      gap_type: hba1c
+      hba1c_poor_control_threshold: 9.0
+    CMS130v11:
+      min_age: 45
+      max_age: 75
+      female_only: false
+      required_domains: []
+      gap_type: colorectal_screening
+      lookback_days: 1095
+    CMS125v11:
+      min_age: 50
+      max_age: 74
+      female_only: true
+      required_domains: []
+      gap_type: breast_screening
+      lookback_days: 820
+    CMS139v11:
+      min_age: 65
+      max_age: null
+      female_only: false
+      required_domains: []
+      gap_type: fall_risk_screening
+      lookback_days: 365
+
+# Declarative clinical indicators for mandatory_safety_orders and unmeasured_clinical_needs
+clinical_indicators:
+  mandatory_safety_orders:
+    - indicator_id: "STAT_ECG_CARDIAC_MONITORING"
+      required_domains: ["cardiovascular"]
+    - indicator_id: "RENAL_ELECTROLYTE_SAFETY_PANEL"
+      required_domains: ["ckd"]
+    - indicator_id: "SEVERE_HYPERTENSION_RECHECK"
+      min_systolic_bp: 160.0
+      min_diastolic_bp: 100.0
+    - indicator_id: "GLYCEMIC_SAFETY_WORKUP"
+      min_hba1c: 9.0
+  unmeasured_clinical_needs:
+    - need_id: "LIPID_RISK_OPTIMIZATION"
+      required_domains: ["dyslipidemia"]
+    - need_id: "METABOLIC_LIFESTYLE_COUNSELING"
+      required_domains: ["prediabetes_metabolic", "obesity"]
+    - need_id: "MUSCULOSKELETAL_FUNCTIONAL_PLAN"
+      required_domains: ["musculoskeletal_pain"]
+    - need_id: "ANEMIA_ETIOLOGY_WORKUP"
+      required_domains: ["hematologic"]
+    - need_id: "SLEEP_RESPIRATORY_FOLLOWUP"
+      required_domains: ["respiratory_sleep"]
+    - need_id: "BEHAVIORAL_CARE_COORDINATION"
+      required_domains: ["behavioral_neuro"]
