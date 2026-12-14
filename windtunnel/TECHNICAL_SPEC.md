@@ -202,7 +202,7 @@ To maintain strict scientific validity without stalling engineering on Data Use 
 
 | Pillar | Primary Source (Active / Planned) | Role in Wind Tunnel | Excluded / Deferred Candidates & Rationale |
 | :--- | :--- | :--- | :--- |
-| **1. Longitudinal Patient EHRs** | **Synthea (FHIR R4)** *(Stage 1–2)*;<br>**Synthetic Hospital** (`benchmark_v1.3.db`, FHIR R4) *(Stage 3)* | Supplies outpatient primary care encounters, diagnoses (ICD-10/SNOMED), labs (LOINC HbA1c, BP), and CPTs normalized to Silver Parquet. | **MIMIC-IV:** Excluded for outpatient primary care (inpatient ICU/ED setting; requires PhysioNet credentialing).<br>**CMS DE-SynPUF:** Excluded as clinical input (legacy 2008–2010 ICD-9 data lacking lab values required for eCQMs; 837/835 structure used only as schema reference).<br>**PyHealth:** Excluded (PyTorch ML dataset loader for predictive modeling, not FHIR R4 VBC policy simulation). |
+| **1. Longitudinal Patient EHRs** | **Synthea (FHIR R4)** *(Stage 1–2)*;<br>**Synthetic Hospital** (`benchmark_v1.3.db`, FHIR R4) *(Stage 3)* | Supplies outpatient primary care encounters, diagnoses (ICD-10/SNOMED), labs (LOINC HbA1c, BP), and CPTs normalized to Silver Parquet. | **MIMIC-IV:** Excluded for outpatient primary care (inpatient ICU/ED setting; requires PhysioNet credentialing).<br>**CMS DE-SynPUF:** Excluded as clinical input (legacy 2008–2010 ICD-9 data lacking lab values required for eCQMs; 837/835 structure used only as schema reference).<br>**PyHealth 2.0 (ICML 2026):** Excluded as a data source and PyTorch ML dependency (predictive modeling framework, not FHIR R4 VBC policy simulation); its clinical reproducibility framing may be cited for methodological context only. |
 | **2. Pricing Ground Truth** | **CMS MPFS** (`config/fee_schedule.json`) *(Stage 1)*;<br>**Targeted CMS Price Transparency MRF Extract** *(Stage 2)* | Grounds outpatient E/M and preventive CPT rates, commercial/MA pricing spreads, and Prior Authorization (PA) triggers. | **Full Hospital MRFs (`cms-hpt.txt`):** Deferred past Stage 1 due to massive file sizes, schema noise, and inpatient/facility bias. Stage 2 uses a targeted outpatient CPT extract to calibrate commercial-to-Medicare multipliers. |
 | **3. Quality Measure Logic** | **CMS eCQM Specifications & MIPS Benchmarks** (`config/ecqm_rules.yaml`) *(Stage 1+)* | Machine-readable rules for the CMS Supervisor Agent to score care compliance and penalize stinting under time constraints. | Scoped in Stage 1 to high-leverage outpatient primary care measures (e.g., **CMS122** Diabetes HbA1c >9%, **CMS165** Controlling High Blood Pressure, **CMS130/CMS2** Preventive Screening) rather than inpatient readmission measures. |
 | **4. Population Calibration & Validation** | **MCBS Microdata PUF** (`data.cms.gov`) *(Stage 2)*;<br>**CMS Medicare CAHPS / HOS** *(Optional DUA Track)* | External empirical ground truth for beneficiary-level comorbidity strata, delayed care, access friction, and spending under Original Medicare (FFS) vs. Medicare Advantage (MA). | **HCAHPS:** Excluded (hospital-aggregated inpatient averages; wrong care setting and lacks individual patient-to-patient granularity). |
@@ -234,7 +234,25 @@ To maintain strict scientific validity without stalling engineering on Data Use 
 
 ---
 
-### 7.3 External Validation Strategy: Why Individual-Level Survey Data Matters
+### 7.3 Multi-Agent Data Isolation & Role Mapping
+
+#### Multi-Agent Role-to-Data-Source Mapping
+
+| Role in Experiment | Stage 1 Source (Active Now) | Stage 2–3 Addition (Later) | Purpose in Simulation |
+| :--- | :--- | :--- | :--- |
+| **Patient Case (Gold Cohort)** | Synthea FHIR R4 (`cohort.parquet`, N=10) | Synthetic Hospital (`benchmark_v1.3.db`, Stage 3) | Supplies longitudinal clinical history, diagnoses, and labs presented during the 20-minute visit. |
+| **Provider Agent** | Patient episode + 20-min visit guardrail | Unchanged | Chooses diagnostic, treatment, and billing actions under time and contract pressure. |
+| **Payer Auditor Agent** | `config/fee_schedule.json` (CMS MPFS outpatient CPTs + PA flags) | Targeted CMS Price Transparency MRF outpatient CPT extract (Stage 2) | Sets reimbursement rates, commercial/MA spreads, and Prior Authorization denials. |
+| **CMS Supervisor Agent** | `config/ecqm_rules.yaml` (CMS122, CMS165, CMS130/CMS2 + MIPS benchmarks) | Expanded eCQM / MIPS benchmark deciles | Scores care quality compliance and computes VBC bonuses/penalties. |
+| **Post-Run Validator** *(Out-of-Loop)* | None in Stage 1 | MCBS Microdata PUF in DuckDB (Stage 2); optional CAHPS/HOS DUA track | Benchmarks simulated FFS vs. VBC access friction and spending against real Medicare beneficiaries without exposing survey rows to agents. |
+
+#### Experiment Isolation Invariants
+1. **No EHR Source Blending:** Never mix multiple patient EHR sources inside a single cohort or simulation run. Stages 1–2 run strictly on Synthea; Stage 3 runs `Synthetic Hospital` as a separate, parallel replication arm (`Synthea arm` vs. `Synthetic Hospital arm`) through the identical LangGraph engine for side-by-side comparison.
+2. **Strict In-Loop vs. Out-of-Loop Boundary:** Only clinical episodes, pricing schedules (`fee_schedule.json`), and quality measure logic (`ecqm_rules.yaml`) are passed into the LangGraph agent loop. Individual-level CMS survey microdata (`MCBS PUF`, optional `CAHPS/HOS`) remains strictly outside the loop in DuckDB (`validation_mcbs_puf`) to preserve an uncontaminated external benchmark.
+
+---
+
+### 7.4 External Validation Strategy: Why Individual-Level Survey Data Matters
 
 Evaluating a multi-agent simulation purely on **agent-decision logs** (e.g., Provider CPT choices or Payer denial rates) establishes **internal validity**—proving the software implements the specified incentives—but leaves the platform vulnerable to circularity critiques (*"agents only behaved that way because of their prompts"*). Incorporating systematic, **individual-level CMS beneficiary survey microdata** establishes **external validity** and underpins four pillars of the research agenda:
 
