@@ -1,0 +1,6 @@
+snomed_code,snomed_display,cpt_code,cpt_description,medicare_rate_usd,commercial_rate_usd
+185349003,Encounter for check up (procedure),99213,Established outpatient visit (low-mod),92.00,165.00
+185345009,Encounter for symptom,99214,Established outpatient visit (mod),131.00,235.00
+162673000,General examination of patient (procedure),99395,Periodic comprehensive preventive exam,145.00,260.00
+50849002,Emergency room admission (procedure),99284,Emergency dept visit (high severity),210.00,1150.00
+32485007,Hospital admission (procedure),99223,Initial hospital inpatient care (high),225.00,2850.00

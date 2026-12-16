@@ -46,3 +46,11 @@ windtunnel/data/cohorts/
 *.parquet
 *.duckdb
 *.sqlite
+*:Zone.Identifier
+
+# Ignore large raw Bronze files, temporary build artifacts, and WSL Zone tags
+windtunnel/data/raw/
+*:Zone.Identifier
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
