@@ -41,6 +41,7 @@ class CMSSupervisorNode:
         valid_ecqm_ids: list[str] | None = None,
         candidate_ecqm_ids: list[str] | None = None,
         addressed_ecqm_ids: list[str] | None = None,
+        closed_ecqm_ids: list[str] | None = None,
         violated_ecqm_ids: list[str] | None = None,
     ) -> DeterministicECQMAudit:
         """Run deterministic eCQM evaluation first, then attach optional advisory narrative."""
@@ -49,6 +50,7 @@ class CMSSupervisorNode:
             valid_ecqm_ids=valid_ecqm_ids,
             candidate_ecqm_ids=candidate_ecqm_ids,
             addressed_ecqm_ids=addressed_ecqm_ids,
+            closed_ecqm_ids=closed_ecqm_ids,
             violated_ecqm_ids=violated_ecqm_ids,
         )
 
@@ -67,6 +69,7 @@ class CMSSupervisorNode:
             valid_ecqm_ids=state.get("valid_ecqm_ids"),
             candidate_ecqm_ids=state.get("candidate_ecqm_ids"),
             addressed_ecqm_ids=state.get("addressed_ecqm_ids"),
+            closed_ecqm_ids=state.get("closed_ecqm_ids"),
             violated_ecqm_ids=state.get("violated_ecqm_ids"),
         )
         return {

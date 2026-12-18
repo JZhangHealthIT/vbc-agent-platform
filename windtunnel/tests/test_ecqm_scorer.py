@@ -270,3 +270,32 @@ def test_real_materialized_lakehouse_excludes_2028_9_and_projects_bp() -> None:
     assert any(m.code == "8462-4" and m.projected_from_panel == "85354-9" for m in cms165_obs)
     assert all(m.code != "2028-9" for m in cms165_obs)
     assert by_id["CMS165v11"].benchmark is not None
+
+
+def test_open_care_gaps_prevent_stub_ecqm_score_one() -> None:
+    """Confirm non-CMS122/165 baseline open_care_gaps remain OPEN_GAP unless closed by approved orders."""
+    paths = ECQMReferencePaths()
+    if not (paths.patient_episodes_parquet.is_file() and paths.observations_parquet.is_file()):
+        pytest.skip("Materialized Silver Parquet tables not present")
+
+    evaluator = DeterministicECQMEvaluator(paths=paths)
+    # Pilot patient 43dbb5e5 has 5 valid_ecqm_ids with CMS69v11 & CMS130v11 open at baseline
+    pid = "43dbb5e5-26a4-168d-69b3-b0775bc0048e"
+    audit_baseline = evaluator.evaluate(
+        pid, addressed_ecqm_ids=["CMS69v11", "CMS2v12", "CMS165v11", "CMS122v11", "CMS130v11"]
+    )
+    by_id = {res.ecqm_id: res for res in audit_baseline.measure_results}
+    assert by_id["CMS122v11"].status == "MET"
+    assert by_id["CMS165v11"].status == "MET"
+    assert by_id["CMS2v12"].status == "MET"
+    assert by_id["CMS69v11"].status == "OPEN_GAP"
+    assert by_id["CMS130v11"].status == "OPEN_GAP"
+    assert audit_baseline.ecqm_score == pytest.approx(0.6)
+
+    # Closing CMS69v11 via an approved order lifts ecqm_score from 0.6 -> 0.8
+    audit_closed_one = evaluator.evaluate(
+        pid,
+        addressed_ecqm_ids=["CMS69v11", "CMS2v12", "CMS165v11", "CMS122v11", "CMS130v11"],
+        closed_ecqm_ids=["CMS69v11"],
+    )
+    assert audit_closed_one.ecqm_score == pytest.approx(0.8)

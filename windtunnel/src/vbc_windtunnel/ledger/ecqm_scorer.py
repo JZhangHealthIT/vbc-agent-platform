@@ -282,19 +282,34 @@ class DeterministicECQMEvaluator:
         self._benchmarks_cache = result
         return result
 
-    def _load_patient_valid_ecqms(self, patient_id: str) -> list[str]:
+    def _load_patient_episode_ecqms(self, patient_id: str) -> tuple[list[str], set[str]]:
+        """Return (valid_ecqm_ids, open_care_gaps) from Silver patient_episodes.parquet."""
         ep_path = self.paths.patient_episodes_parquet
         if not ep_path.is_file():
-            return []
+            return [], set()
         con = duckdb.connect(":memory:")
         try:
-            row = con.execute(
-                "SELECT valid_ecqm_ids FROM read_parquet(?) WHERE patient_id = ? LIMIT 1",
-                [ep_path.as_posix(), patient_id],
-            ).fetchone()
-            if not row or not row[0]:
-                return []
-            return [str(item).strip() for item in row[0] if str(item).strip() in LOCKED_ECQM_ALLOWLIST]
+            cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{ep_path.as_posix().replace(chr(39), chr(39)*2)}')").fetchall()}
+            has_gaps = "open_care_gaps" in cols
+            sql = (
+                "SELECT valid_ecqm_ids, open_care_gaps FROM read_parquet(?) WHERE patient_id = ? LIMIT 1"
+                if has_gaps
+                else "SELECT valid_ecqm_ids, []::VARCHAR[] FROM read_parquet(?) WHERE patient_id = ? LIMIT 1"
+            )
+            row = con.execute(sql, [ep_path.as_posix(), patient_id]).fetchone()
+            if not row:
+                return [], set()
+            valid_ids = [
+                str(item).strip()
+                for item in (row[0] or [])
+                if str(item).strip() in LOCKED_ECQM_ALLOWLIST
+            ]
+            open_gaps = {
+                str(item).strip()
+                for item in (row[1] or [])
+                if str(item).strip() in LOCKED_ECQM_ALLOWLIST
+            }
+            return valid_ids, open_gaps
         finally:
             con.close()
 
@@ -532,14 +547,12 @@ class DeterministicECQMEvaluator:
         valid_ecqm_ids: list[str] | None = None,
         candidate_ecqm_ids: list[str] | None = None,
         addressed_ecqm_ids: list[str] | None = None,
+        closed_ecqm_ids: list[str] | None = None,
         violated_ecqm_ids: list[str] | None = None,
     ) -> DeterministicECQMAudit:
         """Deterministically evaluate a patient's locked eCQM denominator and VSAC evidence."""
-        raw_valid = (
-            list(valid_ecqm_ids)
-            if valid_ecqm_ids is not None
-            else self._load_patient_valid_ecqms(patient_id)
-        )
+        ep_valid, baseline_open_gaps = self._load_patient_episode_ecqms(patient_id)
+        raw_valid = list(valid_ecqm_ids) if valid_ecqm_ids is not None else ep_valid
 
         # Enforce LOCKED_ECQM_ALLOWLIST on baseline denominator too
         locked_valid: list[str] = []
@@ -557,7 +570,12 @@ class DeterministicECQMEvaluator:
                 stripped.append(cleaned)
 
         valid_set = set(locked_valid)
-        for extra_list in (candidate_ecqm_ids or [], addressed_ecqm_ids or [], violated_ecqm_ids or []):
+        for extra_list in (
+            candidate_ecqm_ids or [],
+            addressed_ecqm_ids or [],
+            closed_ecqm_ids or [],
+            violated_ecqm_ids or [],
+        ):
             for item in extra_list:
                 cleaned = str(item).strip()
                 if cleaned and cleaned not in valid_set and cleaned not in stripped:
@@ -568,6 +586,9 @@ class DeterministicECQMEvaluator:
             if addressed_ecqm_ids is not None
             else None
         )
+        closed_set = {
+            str(x).strip() for x in (closed_ecqm_ids or []) if str(x).strip() in valid_set
+        }
         violated_set = {
             str(x).strip() for x in (violated_ecqm_ids or []) if str(x).strip() in valid_set
         }
@@ -642,11 +663,15 @@ class DeterministicECQMEvaluator:
                         f"{len(obs_matches)} observation/DRC match(es))."
                     )
             else:
-                status = "MET" if addressed_set is not None else "OPEN_GAP"
-                rationale = (
-                    f"{ecqm_id} evaluated against locked denominator "
-                    f"({'addressed in plan' if addressed_set is not None else 'baseline open'})."
-                )
+                if ecqm_id in closed_set:
+                    status = "MET"
+                    rationale = f"{ecqm_id} care gap closed by approved order in current encounter."
+                elif ecqm_id in baseline_open_gaps:
+                    status = "OPEN_GAP"
+                    rationale = f"{ecqm_id} remains OPEN_GAP from Silver patient_episodes baseline."
+                else:
+                    status = "MET"
+                    rationale = f"{ecqm_id} satisfied at Silver patient_episodes baseline (not in open_care_gaps)."
 
             measure_results.append(
                 MeasureAuditResult(
