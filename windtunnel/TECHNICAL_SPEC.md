@@ -370,11 +370,18 @@ Outputs are strictly partitioned by lifecycle and version-control policy:
 
 Every official run under `windtunnel/experiments/<run_id>/` (and the same schema under `windtunnel/runs/<run_id>/`) MUST emit **four separate files**:
 
+| Directory | Git Status | Purpose |
+| :--- | :--- | :--- |
+| `windtunnel/runs/<run_id>/` | **Gitignored** (`windtunnel/runs/*`) | Local scratch runs, prompt debugging, smoke tests, and exploratory sweeps |
+| `windtunnel/experiments/<run_id>/` | **GitHub-tracked** | Official, reproducible benchmark and paper experiments |
+
+Every official run under `windtunnel/experiments/<run_id>/` (and the same schema under `windtunnel/runs/<run_id>/`) MUST emit **four separate files**:
+
 1. **`run_manifest.json`** — Complete provenance record:
    - `run_id`, `created_at_utc`, `git_commit_sha` (read from `/app/.git`), `git_dirty` flag
    - `docker_image_tag` (e.g., `vbc-windtunnel:pilot`), `python_version`, `package_version`
    - `seed`, `model_id`, `temperature`, `arm_ids`, `api_mode`, `prompt_template_sha256`
-   - `input_hashes`: SHA-256 digests of `cohort.parquet`, `cohort_manifest.json`, `snomed_to_cpt_crosswalk.csv`, `gold_pilot_encounter_pricing.parquet`, `gold_ecqm_cms122_cms165_valuesets.parquet` (once built), `fee_schedule.json`, `payer_rules.json`, `policy_arms.json`
+   - `input_hashes`: SHA-256 digests of `cohort.parquet`, `cohort_manifest.json`, and reference configs
 2. **`execution_log.jsonl`** — Append-only, turn-by-turn structured trace (one JSON object per turn/event):
    - `run_id`, `patient_id`, `arm_id`, `seed`, `turn`, `silent_retry_count`
    - Validated `ProviderCarePlan`, `PayerAdjudication`, `CMSAudit`, deterministic ledger snapshot, convergence status, latency (ms), and LiteLLM `token_usage`
