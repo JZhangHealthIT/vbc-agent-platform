@@ -247,19 +247,88 @@ def apply_ecqm_denominator_guardrail(
     return guarded, stripped, omitted
 
 
+def _prioritize_conditions_for_prompt(
+    conditions: list[dict[str, Any]],
+    *,
+    max_conditions: int = 20,
+) -> list[dict[str, Any]]:
+    """Prioritize active chronic clinical conditions before recency truncation."""
+    by_recency = sorted(
+        conditions,
+        key=lambda c: str(c.get("onset_datetime") or c.get("recorded_date") or ""),
+        reverse=True,
+    )
+    prioritized = sorted(
+        by_recency,
+        key=lambda c: (
+            0
+            if (bool(c.get("is_chronic_clinical")) and bool(c.get("is_active")))
+            else 1
+            if bool(c.get("is_chronic_clinical"))
+            else 2
+            if bool(c.get("is_active"))
+            else 3
+        ),
+    )
+    active_chronic_count = sum(
+        1 for c in prioritized if bool(c.get("is_chronic_clinical")) and bool(c.get("is_active"))
+    )
+    return prioritized[: max(max_conditions, active_chronic_count)]
+
+
+def _reconcile_cohort_summary_bp(
+    cohort_summary: dict[str, Any],
+    clinical_state: dict[str, Any],
+) -> dict[str, Any]:
+    """Reconcile cohort_summary.sbp_count/max_sbp when BP is stored on 85354-9 panel rows."""
+    reconciled = dict(cohort_summary)
+    existing_count = reconciled.get("sbp_count") or 0
+    if existing_count > 0 and reconciled.get("max_sbp") is not None:
+        return reconciled
+
+    sbp_values: list[float] = []
+    for obs in clinical_state.get("latest_observations") or []:
+        if not isinstance(obs, dict):
+            continue
+        if obs.get("systolic_bp_mmhg") is not None:
+            sbp_values.append(float(obs["systolic_bp_mmhg"]))
+        elif str(obs.get("code", "")).strip() == "8480-6" and obs.get("value_numeric") is not None:
+            sbp_values.append(float(obs["value_numeric"]))
+
+    for ep in clinical_state.get("episodes") or []:
+        if isinstance(ep, dict) and ep.get("latest_systolic_bp_mmhg") is not None:
+            sbp_values.append(float(ep["latest_systolic_bp_mmhg"]))
+
+    if sbp_values:
+        if not existing_count:
+            reconciled["sbp_count"] = len(sbp_values)
+        if reconciled.get("max_sbp") is None:
+            reconciled["max_sbp"] = max(sbp_values)
+    return reconciled
+
+
 def _build_patient_prompt_input(patient_payload: dict[str, Any], allowed_ecqm_ids: list[str]) -> str:
     """Serialize a compact, deterministic prompt payload for LiteLLM calls."""
+    clinical_state = patient_payload.get("clinical_state") or {}
+    prioritized_conditions = _prioritize_conditions_for_prompt(
+        clinical_state.get("conditions") or [],
+        max_conditions=20,
+    )
+    reconciled_summary = _reconcile_cohort_summary_bp(
+        patient_payload.get("cohort_summary") or {},
+        clinical_state,
+    )
     compact_view = {
         "patient_id": patient_payload.get("patient_id"),
         "allowed_ecqm_ids": allowed_ecqm_ids,
-        "cohort_summary": patient_payload.get("cohort_summary", {}),
+        "cohort_summary": reconciled_summary,
         "demographics": patient_payload.get("demographics", {}),
         "agent_views": patient_payload.get("agent_views", {}),
         "clinical_state": {
-            "conditions": (patient_payload.get("clinical_state") or {}).get("conditions", [])[:20],
-            "hba1c_trajectory": (patient_payload.get("clinical_state") or {}).get("hba1c_trajectory", []),
-            "latest_observations": (patient_payload.get("clinical_state") or {}).get("latest_observations", [])[:20],
-            "recent_encounters": (patient_payload.get("clinical_state") or {}).get("recent_encounters", [])[:15],
+            "conditions": prioritized_conditions,
+            "hba1c_trajectory": clinical_state.get("hba1c_trajectory", []),
+            "latest_observations": (clinical_state.get("latest_observations") or [])[:20],
+            "recent_encounters": (clinical_state.get("recent_encounters") or [])[:15],
         },
     }
     return (

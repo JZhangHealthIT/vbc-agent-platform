@@ -99,11 +99,61 @@ def build_payloads() -> None:
     enc_order = f"ORDER BY {enc_date_col} DESC NULLS LAST" if enc_date_col else ""
     obs_order = f"ORDER BY {obs_date_col} DESC NULLS LAST" if obs_date_col else ""
     cond_order = f"ORDER BY {cond_date_col} DESC NULLS LAST" if cond_date_col else ""
+    has_cond_chronic = "is_chronic_clinical" in cond_cols
+    has_cond_active = "is_active" in cond_cols
+    has_obs_sbp = "systolic_bp_mmhg" in obs_cols
+
+    cond_priority_terms: list[str] = []
+    if has_cond_chronic and has_cond_active:
+        cond_priority_terms.append(
+            "CASE WHEN COALESCE(is_chronic_clinical, FALSE) AND COALESCE(is_active, FALSE) THEN 0 "
+            "WHEN COALESCE(is_chronic_clinical, FALSE) THEN 1 "
+            "WHEN COALESCE(is_active, FALSE) THEN 2 ELSE 3 END ASC"
+        )
+    elif has_cond_chronic:
+        cond_priority_terms.append("COALESCE(is_chronic_clinical, FALSE) DESC")
+    elif has_cond_active:
+        cond_priority_terms.append("COALESCE(is_active, FALSE) DESC")
+    if cond_date_col:
+        cond_priority_terms.append(f"{cond_date_col} DESC NULLS LAST")
+    cond_priority_order = (
+        f"ORDER BY {', '.join(cond_priority_terms)}" if cond_priority_terms else ""
+    )
 
     all_payloads: list[dict[str, Any]] = []
 
     for cohort_meta in cohort_rows:
         pid = cohort_meta["patient_id"]
+        reconciled_cohort_meta = dict(cohort_meta)
+
+        # Reconcile cohort_summary.sbp_count / max_sbp against 85354-9 BP panel systolic_bp_mmhg
+        if has_obs_sbp:
+            bp_stats = fetch_dicts(
+                con,
+                """
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE systolic_bp_mmhg IS NOT NULL
+                           OR (TRIM(CAST(code AS VARCHAR)) = '8480-6' AND value_numeric IS NOT NULL)
+                    ) AS sbp_count,
+                    MAX(
+                        COALESCE(
+                            systolic_bp_mmhg,
+                            CASE WHEN TRIM(CAST(code AS VARCHAR)) = '8480-6' THEN value_numeric END
+                        )
+                    ) AS max_sbp
+                FROM silver_observations
+                WHERE patient_id = ?
+                """,
+                [pid],
+            )
+            if bp_stats:
+                reconciled_cohort_meta["sbp_count"] = int(bp_stats[0]["sbp_count"] or 0)
+                reconciled_cohort_meta["max_sbp"] = (
+                    float(bp_stats[0]["max_sbp"])
+                    if bp_stats[0]["max_sbp"] is not None
+                    else None
+                )
 
         # 2. Demographics (silver_patients)
         pat_list = fetch_dicts(
@@ -111,7 +161,7 @@ def build_payloads() -> None:
         )
         demographics = pat_list[0] if pat_list else {"patient_id": pid}
 
-        # 3. Conditions (deduplicated by SNOMED code, keeping most recent occurrence)
+        # 3. Conditions (deduplicated by SNOMED code; active chronic clinical conditions prioritized)
         conditions = fetch_dicts(
             con,
             f"""
@@ -125,7 +175,7 @@ def build_payloads() -> None:
             SELECT * EXCLUDE (rn)
             FROM ranked
             WHERE rn = 1
-            {cond_order}
+            {cond_priority_order}
             """,
             [pid],
         )
@@ -202,7 +252,7 @@ def build_payloads() -> None:
         payload = {
             "schema_version": "gold_pilot_v1",
             "patient_id": pid,
-            "cohort_summary": cohort_meta,
+            "cohort_summary": reconciled_cohort_meta,
             "demographics": demographics,
             "clinical_state": {
                 "conditions": conditions,

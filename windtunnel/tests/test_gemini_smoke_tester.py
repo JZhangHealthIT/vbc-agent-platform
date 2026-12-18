@@ -193,3 +193,48 @@ def test_load_patient_payload_reads_materialized_pilot_cohort() -> None:
     assert isinstance(payload, dict)
     assert payload.get("patient_id")
     assert "clinical_state" in payload
+
+
+def test_patient_43dbb5e5_prompt_keeps_active_chronic_conditions_and_reconciles_bp() -> None:
+    """Regression test: 43dbb5e5 keeps diabetes/hypertension ahead of truncation and reconciles 85354-9 SBP."""
+    import json
+
+    from vbc_windtunnel.agents.gemini_smoke_tester import _build_patient_prompt_input
+
+    pilot_file = WINDTUNNEL_ROOT / "data" / "cohorts" / "pilot_v1_n10" / "agent_payloads.json"
+    if not pilot_file.is_file():
+        pytest.skip("pilot_v1_n10/agent_payloads.json not materialized")
+
+    pid = "43dbb5e5-26a4-168d-69b3-b0775bc0048e"
+    payload = load_patient_payload(cohort_id="pilot_v1_n10", patient_id=pid)
+
+    # 1. Verify rebuilt agent_payloads.json reconciled cohort_summary against 85354-9 BP panel
+    assert payload["cohort_summary"]["sbp_count"] == 51
+    assert payload["cohort_summary"]["max_sbp"] == pytest.approx(129.0)
+
+    # 2. Simulate worst-case raw-recency condition order + stale sbp_count=0 to prove prompt resilience
+    degraded_payload = json.loads(json.dumps(payload))
+    degraded_payload["clinical_state"]["conditions"] = sorted(
+        degraded_payload["clinical_state"]["conditions"],
+        key=lambda c: str(c.get("onset_datetime") or ""),
+        reverse=True,
+    )
+    degraded_payload["cohort_summary"]["sbp_count"] = 0
+    degraded_payload["cohort_summary"]["max_sbp"] = None
+
+    prompt_text = _build_patient_prompt_input(
+        degraded_payload,
+        allowed_ecqm_ids=["CMS69v11", "CMS2v12", "CMS165v11", "CMS122v11", "CMS130v11"],
+    )
+    prompt_json = json.loads(prompt_text.split("PATIENT_PAYLOAD_JSON:\n", 1)[1])
+
+    prompt_codes = {str(c.get("code")) for c in prompt_json["clinical_state"]["conditions"]}
+    # CMS122 diabetes codes + CMS165 essential hypertension + CKD stage 2 must survive 20-condition cap
+    assert "90781000119102" in prompt_codes
+    assert "127013003" in prompt_codes
+    assert "59621000" in prompt_codes
+    assert "431856006" in prompt_codes
+
+    # Reconciled cohort_summary must no longer report sbp_count=0 / max_sbp=None
+    assert prompt_json["cohort_summary"]["sbp_count"] > 0
+    assert prompt_json["cohort_summary"]["max_sbp"] is not None
