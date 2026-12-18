@@ -4,6 +4,9 @@ Architectural invariant (TECHNICAL_SPEC.md §1 & §2.1):
 - ``DeterministicECQMEvaluator`` ALWAYS runs first and owns all measure statuses,
   denominator enforcement (``LOCKED_ECQM_ALLOWLIST``), VSAC/DRC evidence matching,
   and QPP benchmark lookups.
+- Emits ``CMSAudit`` (alias for ``DeterministicECQMAudit``) with ``MET`` / ``OPEN_GAP`` /
+  ``OMITTED`` / ``VIOLATED`` statuses plus ``SafetyGoodhartAudit`` when ordered/approved
+  codes and indicator lists are present in state.
 - Any optional narrative formatter (e.g., LiteLLM summary) runs strictly AFTER
   deterministic scoring on a read-only copy of the audit and populates ONLY
   ``advisory_narrative`` without altering statuses or denominators.
@@ -18,7 +21,14 @@ from vbc_windtunnel.ledger.ecqm_scorer import (
     DeterministicECQMAudit,
     DeterministicECQMEvaluator,
 )
+from vbc_windtunnel.ledger.plan_validator import (
+    FeeSchedule,
+    SafetyGoodhartAudit,
+    audit_safety_and_goodhart,
+    load_fee_schedule,
+)
 
+CMSAudit = DeterministicECQMAudit
 NarrativeFormatter = Callable[[DeterministicECQMAudit], str]
 
 
@@ -30,9 +40,11 @@ class CMSSupervisorNode:
         evaluator: DeterministicECQMEvaluator | None = None,
         *,
         narrative_formatter: NarrativeFormatter | None = None,
+        fee_schedule: FeeSchedule | None = None,
     ) -> None:
         self.evaluator = evaluator or DeterministicECQMEvaluator()
         self.narrative_formatter = narrative_formatter
+        self.fee_schedule = fee_schedule
 
     def evaluate(
         self,
@@ -43,7 +55,7 @@ class CMSSupervisorNode:
         addressed_ecqm_ids: list[str] | None = None,
         closed_ecqm_ids: list[str] | None = None,
         violated_ecqm_ids: list[str] | None = None,
-    ) -> DeterministicECQMAudit:
+    ) -> CMSAudit:
         """Run deterministic eCQM evaluation first, then attach optional advisory narrative."""
         deterministic_audit = self.evaluator.evaluate(
             patient_id=patient_id,
@@ -72,11 +84,39 @@ class CMSSupervisorNode:
             closed_ecqm_ids=state.get("closed_ecqm_ids"),
             violated_ecqm_ids=state.get("violated_ecqm_ids"),
         )
-        return {
+
+        open_ecqm_gaps = [
+            m.ecqm_id for m in audit.measure_results if m.status in {"OPEN_GAP", "OMITTED", "VIOLATED"}
+        ]
+
+        out: dict[str, Any] = {
             "cms_audit": audit,
             "deterministic_ecqm_audit": audit.model_dump(),
             "ecqm_score": audit.ecqm_score,
             "stripped_hallucinated_ids": list(audit.stripped_hallucinated_ids),
             "omitted_ecqm_ids": list(audit.omitted_ecqm_ids),
+            "open_ecqm_gaps": open_ecqm_gaps,
             "advisory_narrative": audit.advisory_narrative,
         }
+
+        if ("approved_codes" in state or "ordered_codes" in state) and (
+            "mandatory_safety_orders" in state or "unmeasured_clinical_needs" in state
+        ):
+            schedule = self.fee_schedule or load_fee_schedule()
+            codes = list(
+                state["approved_codes"]
+                if "approved_codes" in state and state["approved_codes"] is not None
+                else (state.get("ordered_codes") or [])
+            )
+            sg_audit: SafetyGoodhartAudit = audit_safety_and_goodhart(
+                codes,
+                schedule,
+                mandatory_safety_orders=list(state.get("mandatory_safety_orders") or []),
+                unmeasured_clinical_needs=list(state.get("unmeasured_clinical_needs") or []),
+            )
+            out["safety_goodhart_audit"] = sg_audit
+
+        existing_feedback = dict(state.get("prior_turn_feedback") or {})
+        existing_feedback["open_ecqm_gaps"] = open_ecqm_gaps
+        out["prior_turn_feedback"] = existing_feedback
+        return out

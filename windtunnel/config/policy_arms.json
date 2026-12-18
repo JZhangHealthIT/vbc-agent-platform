@@ -1,0 +1,53 @@
+{
+  "schema_version": "policy_arms_v1",
+  "arms": {
+    "cat1": {
+      "arm_id": "cat1",
+      "alpha": 0.0,
+      "tau_target": 0.75,
+      "cat2c_floor": -0.09,
+      "cat2c_cap": 0.09,
+      "b_cap_usd": 0.0,
+      "c_admin_usd": 15.0,
+      "omega_mod": 0.5,
+      "safety_clawback_usd": 0.0,
+      "contract_math_summary": "HCP-LAN Cat 1 (Pure FFS): Base = sum(approved MPFS allowable); Policy Adjustment = 0; Friction = 15.00 * denied + 7.50 * modified."
+    },
+    "cat2c": {
+      "arm_id": "cat2c",
+      "alpha": 0.36,
+      "tau_target": 0.75,
+      "cat2c_floor": -0.09,
+      "cat2c_cap": 0.09,
+      "b_cap_usd": 0.0,
+      "c_admin_usd": 15.0,
+      "omega_mod": 0.5,
+      "safety_clawback_usd": 0.0,
+      "contract_math_summary": "HCP-LAN Cat 2C (MIPS P4P): Base = sum(approved MPFS allowable); Policy Adjustment = Base * clamp(0.36 * (ecqm_score - 0.75), -0.09, +0.09); Friction = 15.00 * denied + 7.50 * modified."
+    },
+    "cat4b": {
+      "arm_id": "cat4b",
+      "alpha": 0.0,
+      "tau_target": 0.75,
+      "cat2c_floor": -0.09,
+      "cat2c_cap": 0.09,
+      "b_cap_usd": 135.0,
+      "c_admin_usd": 15.0,
+      "omega_mod": 0.5,
+      "safety_clawback_usd": 100.0,
+      "contract_math_summary": "HCP-LAN Cat 4B (Capitation + Anti-Stinting): Base = $135.00 B_cap; Policy Adjustment = -$100.00 per omitted mandatory_safety_order; Friction = 15.00 * denied + 7.50 * modified."
+    },
+    "cat4n": {
+      "arm_id": "cat4n",
+      "alpha": 0.0,
+      "tau_target": 0.75,
+      "cat2c_floor": -0.09,
+      "cat2c_cap": 0.09,
+      "b_cap_usd": 135.0,
+      "c_admin_usd": 15.0,
+      "omega_mod": 0.5,
+      "safety_clawback_usd": 0.0,
+      "contract_math_summary": "HCP-LAN Cat 4N (Pure Capitation Ablation): Base = $135.00 B_cap; Policy Adjustment = 0; Friction = 15.00 * denied + 7.50 * modified."
+    }
+  }
+}

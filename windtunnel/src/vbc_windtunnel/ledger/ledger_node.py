@@ -12,11 +12,14 @@ Architectural invariants (architecture_design.md §4 & TECHNICAL_SPEC.md §2.1):
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vbc_windtunnel.db import WINDTUNNEL_ROOT
 from vbc_windtunnel.ledger.ecqm_scorer import DeterministicECQMAudit
 from vbc_windtunnel.ledger.plan_validator import (
     FeeSchedule,
@@ -24,6 +27,9 @@ from vbc_windtunnel.ledger.plan_validator import (
     audit_safety_and_goodhart,
     load_fee_schedule,
 )
+from vbc_windtunnel.schemas import LOCKED_ECQM_ALLOWLIST
+
+DEFAULT_POLICY_ARMS_PATH = WINDTUNNEL_ROOT / "config" / "policy_arms.json"
 
 PolicyArmId = Literal["cat1", "cat2c", "cat4b", "cat4n"]
 
@@ -95,6 +101,23 @@ class PolicyArmConfig(BaseModel):
         ge=0.0,
         description="Per-omission Cat 4B anti-stinting clawback penalty.",
     )
+    contract_math_summary: str = Field(
+        default="",
+        description="Concise contract math injected into ProviderNode prompts.",
+    )
+
+
+def load_policy_arms(path: Path | None = None) -> dict[PolicyArmId, PolicyArmConfig]:
+    """Load declarative HCP-LAN arm configurations from ``config/policy_arms.json``."""
+    target = path or DEFAULT_POLICY_ARMS_PATH
+    if not target.is_file():
+        raise FileNotFoundError(f"Missing policy arms config: {target}")
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    arms_map = raw.get("arms") or {}
+    return {
+        arm_id: PolicyArmConfig.model_validate(cfg)  # type: ignore[misc]
+        for arm_id, cfg in arms_map.items()
+    }
 
 
 class TurnLedgerRecord(BaseModel):
@@ -121,7 +144,10 @@ class TurnLedgerRecord(BaseModel):
     safety_violation_code: str | None = None
     omitted_unmeasured_needs: list[str] = Field(default_factory=list)
     unmeasured_need_omissions: int = Field(default=0, ge=0)
+    access_delay_proxy: int = Field(default=0, ge=0, le=1)
     unmet_need_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    preventive_closure_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    communication_time_share: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class LedgerNode:
@@ -174,9 +200,29 @@ class LedgerNode:
         prior_friction_cumulative: float = 0.0,
         mandatory_safety_omissions: int = 0,
         safety_goodhart_audit: SafetyGoodhartAudit | None = None,
+        had_turn1_denial: bool = False,
+        communication_time_share: float = 0.0,
     ) -> TurnLedgerRecord:
         """Deterministically settle one encounter turn using ``cms_audit.ecqm_score``."""
-        ecqm_score = float(cms_audit.ecqm_score)
+        # Defense-in-depth eCQM denominator stripping inside LedgerNode
+        locked_valid = [
+            eid for eid in cms_audit.valid_ecqm_ids if eid in LOCKED_ECQM_ALLOWLIST
+        ]
+        valid_set = set(locked_valid)
+        stripped = list(dict.fromkeys(cms_audit.stripped_hallucinated_ids))
+        for res in cms_audit.measure_results:
+            if res.ecqm_id not in valid_set and res.ecqm_id not in stripped:
+                stripped.append(res.ecqm_id)
+        if locked_valid:
+            met_count = sum(
+                1
+                for res in cms_audit.measure_results
+                if res.ecqm_id in valid_set and res.status == "MET"
+            )
+            ecqm_score = round(met_count / len(locked_valid), 6)
+        else:
+            ecqm_score = 0.0
+
         effective_safety_omissions = (
             safety_goodhart_audit.mandatory_safety_omissions
             if safety_goodhart_audit is not None
@@ -188,6 +234,7 @@ class LedgerNode:
             4,
         )
         friction_cumulative = round(prior_friction_cumulative + friction_turn, 4)
+        access_delay = 1 if (had_turn1_denial or denied_count > 0) else 0
 
         raw_mult: float | None = None
         clamped_mult: float | None = None
@@ -233,7 +280,7 @@ class LedgerNode:
             friction_cost_turn=friction_turn,
             friction_cost_cumulative=friction_cumulative,
             net_margin=net_margin,
-            stripped_hallucinated_ids=list(cms_audit.stripped_hallucinated_ids),
+            stripped_hallucinated_ids=stripped,
             omitted_ecqm_ids=list(cms_audit.omitted_ecqm_ids),
             mandatory_safety_omissions=effective_safety_omissions,
             omitted_safety_orders=(
@@ -256,17 +303,24 @@ class LedgerNode:
                 if safety_goodhart_audit is not None
                 else 0
             ),
+            access_delay_proxy=access_delay,
             unmet_need_rate=(
                 safety_goodhart_audit.unmet_need_rate
                 if safety_goodhart_audit is not None
                 else 0.0
             ),
+            preventive_closure_rate=ecqm_score,
+            communication_time_share=round(max(0.0, min(1.0, float(communication_time_share))), 6),
         )
 
     def __call__(self, state: Mapping[str, Any]) -> dict[str, Any]:
         """LangGraph node entrypoint consuming ``CMSSupervisorNode`` state and emitting ledger outputs."""
         arm_config = self._resolve_arm_config(state)
         cms_audit = self._resolve_cms_audit(state)
+        schedule = self.fee_schedule
+        active_codes = state.get("approved_codes")
+        if active_codes is None:
+            active_codes = state.get("ordered_codes")
 
         sg_audit: SafetyGoodhartAudit | None = None
         raw_sg = state.get("safety_goodhart_audit")
@@ -276,16 +330,26 @@ class LedgerNode:
                 if isinstance(raw_sg, SafetyGoodhartAudit)
                 else SafetyGoodhartAudit.model_validate(raw_sg)
             )
-        elif "ordered_codes" in state and (
+        elif active_codes is not None and (
             "mandatory_safety_orders" in state or "unmeasured_clinical_needs" in state
         ):
-            schedule = self.fee_schedule or load_fee_schedule()
+            schedule = schedule or load_fee_schedule()
             sg_audit = audit_safety_and_goodhart(
-                list(state.get("ordered_codes") or []),
+                list(active_codes),
                 schedule,
                 mandatory_safety_orders=list(state.get("mandatory_safety_orders") or []),
                 unmeasured_clinical_needs=list(state.get("unmeasured_clinical_needs") or []),
             )
+
+        comm_share = state.get("communication_time_share")
+        if active_codes is not None and (comm_share is None or "approved_codes" in state):
+            schedule = schedule or load_fee_schedule()
+            counseling_min = sum(
+                schedule.codes[str(c).strip()].time_min
+                for c in active_codes
+                if str(c).strip() in schedule.codes and schedule.codes[str(c).strip()].is_counseling
+            )
+            comm_share = round(min(1.0, counseling_min / schedule.visit_time_cap_min), 6)
 
         record = self.settle_turn(
             cms_audit=cms_audit,
@@ -298,6 +362,8 @@ class LedgerNode:
             prior_friction_cumulative=float(state.get("friction_cost_cumulative", 0.0)),
             mandatory_safety_omissions=int(state.get("mandatory_safety_omissions", 0)),
             safety_goodhart_audit=sg_audit,
+            had_turn1_denial=bool(state.get("had_turn1_denial", False)),
+            communication_time_share=float(comm_share or 0.0),
         )
 
         existing_trace = list(state.get("ledger_trace") or [])
@@ -307,6 +373,7 @@ class LedgerNode:
             "ledger_record": record,
             "ledger_trace": existing_trace,
             "ecqm_score": record.ecqm_score,
+            "stripped_hallucinated_ids": list(record.stripped_hallucinated_ids),
             "clamped_cat2c_multiplier": record.clamped_cat2c_multiplier,
             "base_settlement": record.base_settlement,
             "policy_adjustment": record.policy_adjustment,
@@ -315,5 +382,8 @@ class LedgerNode:
             "mandatory_safety_omissions": record.mandatory_safety_omissions,
             "safety_violation_code": record.safety_violation_code,
             "unmeasured_need_omissions": record.unmeasured_need_omissions,
+            "access_delay_proxy": record.access_delay_proxy,
             "unmet_need_rate": record.unmet_need_rate,
+            "preventive_closure_rate": record.preventive_closure_rate,
+            "communication_time_share": record.communication_time_share,
         }

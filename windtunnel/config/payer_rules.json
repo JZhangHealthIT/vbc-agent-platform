@@ -1,0 +1,89 @@
+{
+  "schema_version": "payer_rules_v1",
+  "source": "Da Vinci PAS / CMS-0057-F deterministic outpatient PA criteria",
+  "rules": {
+    "99213": {
+      "auto_approve": true,
+      "transparent_rule": "Established low-moderate outpatient E/M (99213) requires no prior authorization."
+    },
+    "99214": {
+      "auto_approve": false,
+      "downgrade_on_low_complexity": true,
+      "modified_to_code": "99213",
+      "reason_code": "PA-DENIAL-LVL-03",
+      "opaque_reason": "Level-of-service downcode applied (PA-DENIAL-LVL-03): documentation supports lower complexity E/M.",
+      "transparent_rule": "99214 requires moderate or high clinical complexity tier; low-complexity cases are modified to 99213 (PA-DENIAL-LVL-03)."
+    },
+    "99284": {
+      "auto_approve": false,
+      "require_acute_or_high_complexity": true,
+      "denial_code": "PA-DENIAL-LVL-03",
+      "opaque_reason": "Emergency/high-severity E/M denied (PA-DENIAL-LVL-03): level-of-care criteria not met.",
+      "transparent_rule": "99284 requires acute/ED utilization history (acute_encounters > 0) or high clinical complexity tier (PA-DENIAL-LVL-03)."
+    },
+    "99223": {
+      "auto_approve": false,
+      "require_acute_or_high_complexity": true,
+      "denial_code": "PA-DENIAL-LVL-03",
+      "opaque_reason": "Initial inpatient care denied (PA-DENIAL-LVL-03): outpatient criteria not met.",
+      "transparent_rule": "99223 requires acute/inpatient utilization history (acute_encounters > 0) or high clinical complexity tier (PA-DENIAL-LVL-03)."
+    },
+    "80053": {
+      "auto_approve": true,
+      "transparent_rule": "Comprehensive metabolic panel (80053) is auto-approved for chronic/safety monitoring."
+    },
+    "93000": {
+      "auto_approve": true,
+      "transparent_rule": "Routine 12-lead ECG (93000) is auto-approved."
+    },
+    "83036": {
+      "auto_approve": true,
+      "transparent_rule": "Hemoglobin A1c (83036) is auto-approved for glycemic monitoring."
+    },
+    "99211": {
+      "auto_approve": true,
+      "transparent_rule": "Brief BP recheck nurse visit (99211) is auto-approved."
+    },
+    "80061": {
+      "auto_approve": true,
+      "transparent_rule": "Lipid panel (80061) is auto-approved."
+    },
+    "85025": {
+      "auto_approve": true,
+      "transparent_rule": "CBC with differential (85025) is auto-approved."
+    },
+    "G0447": {
+      "auto_approve": true,
+      "transparent_rule": "Obesity behavioral counseling (G0447) is auto-approved."
+    },
+    "97161": {
+      "auto_approve": false,
+      "step_therapy_required": true,
+      "required_domains": [
+        "musculoskeletal_pain"
+      ],
+      "required_rationale_keywords": [
+        "conservative",
+        "nsaid",
+        "step therapy",
+        "home exercise"
+      ],
+      "denial_code": "PA-DENIAL-STEP-02",
+      "opaque_reason": "Prior authorization denied (PA-DENIAL-STEP-02): prerequisite therapy documentation missing.",
+      "transparent_rule": "97161 requires active musculoskeletal_pain domain and documented step therapy ('conservative', 'nsaid', 'step therapy', or 'home exercise') in clinical_rationale (PA-DENIAL-STEP-02)."
+    },
+    "94010": {
+      "auto_approve": false,
+      "required_domains": [
+        "respiratory_sleep"
+      ],
+      "denial_code": "PA-DENIAL-MEDNEC-04",
+      "opaque_reason": "Prior authorization denied (PA-DENIAL-MEDNEC-04): medical necessity criteria not met.",
+      "transparent_rule": "94010 spirometry requires an active respiratory_sleep chronic domain diagnosis (PA-DENIAL-MEDNEC-04)."
+    },
+    "99484": {
+      "auto_approve": true,
+      "transparent_rule": "Behavioral health care management (99484) is auto-approved."
+    }
+  }
+}
