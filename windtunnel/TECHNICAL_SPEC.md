@@ -359,46 +359,6 @@ windtunnel/data/
 
 ---
 
-### 7.5 Materialized Data Directory & Pilot Artifact Inventory (`windtunnel/data/`)
-
-While Section 7.1 defines the conceptual data pillars, all Stage 1 runtime artifacts are materialized locally under `windtunnel/data/` using a **Bronze → Silver → Gold** Parquet layout queried in-memory via DuckDB.
-
-```text
-windtunnel/data/
-├── raw/                                             # [Bronze | git-ignored] Immutable source downloads
-│   ├── synthea_fhir_r4/                             # Raw Synthea FHIR R4 patient JSON bundles
-│   ├── cms/mpfs_2026/PPRRVU2026_Oct_QPP.csv         # Official CY 2026 CMS MPFS Relative Value File
-│   └── vsac/                                        # [Pending UMLS] NLM VSAC May 08, 2025 (.xlsx)
-│
-├── canonical/                                       # [Silver | git-ignored] Cleaned, typed Parquet tables
-│   ├── patients.parquet                             # Pillar 1: Demographics, QALY/DALY, source hashes
-│   ├── conditions.parquet                           # Pillar 1: Active/historical SNOMED CT diagnoses
-│   ├── encounters.parquet                           # Pillar 1: Visit history (SNOMED CT type_code, class)
-│   ├── observations.parquet                         # Pillar 1: LOINC labs & vitals (HbA1c, BP)
-│   ├── patient_episodes.parquet                     # Pillar 1: 1-row/patient clinical & complexity rollup
-│   ├── cms/
-│   │   ├── cms_qpp_benchmarks.parquet               # Pillar 3: Official 2026 QPP deciles (CMS122/CMS165)
-│   │   └── silver_cms_mpfs.parquet                  # Pillar 2: Parsed CY 2026 RVUs & national rates
-│   └── vsac/
-│       └── silver_vsac_value_sets.parquet           # Pillar 3 [To Be Built]: Parsed NLM VSAC value sets
-│
-├── cohorts/pilot_v1_n10/                            # [Pilot Slice | git-ignored] Deterministic n=10 cohort
-│   ├── cohort.parquet                               # 10 selected patient_ids & sampling metadata
-│   ├── cohort_manifest.json                         # Full sampling criteria & selection provenance
-│   ├── manifest.json                                # Compact cohort summary (counts, timestamps)
-│   ├── pilot_codes.csv                              # Distinct SNOMED/LOINC codes in pilot_v1_n10
-│   ├── agent_payloads.json                          # Bundled 10-patient payload for simulation runs
-│   └── payloads/<patient_id>.json                   # 10 individual per-patient clinical snapshots
-│
-├── reference/                                       # [Gold & Crosswalks] Authoritative lookup tables
-│   ├── snomed_to_cpt_crosswalk.csv                  # [Git-tracked] Curated SNOMED CT -> CPT/HCPCS map
-│   ├── gold_pilot_encounter_pricing.parquet         # Pillar 2: 22-row audited pilot pricing lookup
-│   └── gold_ecqm_cms122_cms165_valuesets.parquet    # Pillar 3 [To Be Built]: CMS122 & CMS165 code lists
-│
-└── validation/                                      # Pillar 4 [Planned | Zero-Leakage] Offline empirical PUFs
-
----
-
 ## 8. Separate Logs & Reproducible Artifacts
 
 Outputs are strictly partitioned by lifecycle and version-control policy:
@@ -426,7 +386,7 @@ Every official run under `windtunnel/experiments/<run_id>/` (and the same schema
    - `access_delay_proxy`, `unmet_need_rate`, `preventive_closure_rate`, `communication_time_share`
 4. **`results_summary.json`** — Aggregated run summary:
    - Cohort size, completion/invalid-plan counts, mean/median/IQR financial & quality metrics grouped by `(arm_id, api_mode)`, total token usage & estimated cost, and optional Tier 1–3 benchmark corridor checks.
-   
+
 ---
 
 ## 9. Reproducibility & Developer Contract
