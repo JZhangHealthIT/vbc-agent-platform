@@ -306,6 +306,8 @@ windtunnel/data/
 │
 └── validation/                                      # Pillar 4 [Planned | Zero-Leakage] Offline empirical PUFs
 
+---
+
 ## 8. Separate Logs & Reproducible Artifacts
 
 Outputs are strictly partitioned by lifecycle and version-control policy:
