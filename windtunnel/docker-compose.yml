@@ -5,8 +5,7 @@ services:
       dockerfile: Dockerfile
     image: vbc-windtunnel:pilot
     env_file:
-      - path: .env
-        required: false
+      - ../.env
     volumes:
       - ./src:/app/src
       - ./config:/app/config

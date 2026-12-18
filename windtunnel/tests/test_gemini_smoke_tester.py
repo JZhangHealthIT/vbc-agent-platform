@@ -23,11 +23,24 @@ from vbc_windtunnel.agents.gemini_smoke_tester import (
 from vbc_windtunnel.db import WINDTUNNEL_ROOT
 
 
-def _make_litellm_response(content: str, *, response_id: str, total_tokens: int) -> SimpleNamespace:
+def _make_litellm_response(
+    content: str,
+    *,
+    response_id: str,
+    total_tokens: int,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+) -> SimpleNamespace:
+    p_toks = prompt_tokens if prompt_tokens is not None else max(total_tokens - 50, 0)
+    c_toks = completion_tokens if completion_tokens is not None else max(total_tokens - p_toks, 0)
     return SimpleNamespace(
         id=response_id,
         choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
-        usage=SimpleNamespace(total_tokens=total_tokens),
+        usage=SimpleNamespace(
+            prompt_tokens=p_toks,
+            completion_tokens=c_toks,
+            total_tokens=total_tokens,
+        ),
     )
 
 
@@ -176,7 +189,10 @@ def test_run_gemini_smoke_test_routes_through_litellm(monkeypatch: pytest.Monkey
     # Verify report & deterministic guardrails
     assert report.patient_id == "pat-smoke-1"
     assert report.response_id == "litellm_brief_001"
+    assert report.triage_response_id == "litellm_triage_001"
     assert report.total_tokens == 412
+    assert report.triage_total_tokens == 198
+    assert report.latency_ms is not None
     assert report.stripped_ecqm_ids == ["CMS_HALLUCINATED"]
     assert report.omitted_ecqm_ids == ["CMS165v11"]
     assert len(report.calibrated_triage) == len(TRIAGE_QUESTIONS)

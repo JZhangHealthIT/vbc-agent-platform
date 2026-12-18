@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -148,7 +149,15 @@ class GeminiSmokeTestReport(BaseModel):
     clinical_brief: GeminiClinicalBrief
     calibrated_triage: list[CalibratedDecisionResult] = Field(default_factory=list)
     response_id: str | None = None
+    triage_response_id: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     total_tokens: int | None = None
+    triage_prompt_tokens: int | None = None
+    triage_completion_tokens: int | None = None
+    triage_total_tokens: int | None = None
+    estimated_cost_usd: float | None = None
+    latency_ms: float | None = None
 
 
 def load_patient_payload(
@@ -355,13 +364,17 @@ def _build_triage_prompt_input(
     )
 
 
-def _extract_completion_parts(response: Any) -> tuple[str, str | None, int | None]:
-    """Extract content text, response id, and total_tokens from a LiteLLM completion response."""
+def _extract_completion_metrics(
+    response: Any,
+) -> tuple[str, str | None, int | None, int | None, int | None, float | None]:
+    """Extract content text, response id, token counts, and estimated USD cost."""
     if isinstance(response, dict):
         choices = response.get("choices") or []
         content = ((choices[0].get("message") or {}).get("content")) if choices else None
         response_id = response.get("id")
         usage = response.get("usage") or {}
+        prompt_tokens = usage.get("prompt_tokens")
+        completion_tokens = usage.get("completion_tokens")
         total_tokens = usage.get("total_tokens")
     else:
         choices = getattr(response, "choices", None) or []
@@ -369,11 +382,35 @@ def _extract_completion_parts(response: Any) -> tuple[str, str | None, int | Non
         content = getattr(first_msg, "content", None)
         response_id = getattr(response, "id", None)
         usage = getattr(response, "usage", None)
+        prompt_tokens = getattr(usage, "prompt_tokens", None) if usage is not None else None
+        completion_tokens = getattr(usage, "completion_tokens", None) if usage is not None else None
         total_tokens = getattr(usage, "total_tokens", None) if usage is not None else None
 
     if not content:
         raise ValueError("LiteLLM completion returned empty message content.")
-    return str(content), response_id, int(total_tokens) if total_tokens is not None else None
+
+    est_cost: float | None = None
+    try:
+        cost_val = litellm.completion_cost(completion_response=response)
+        if cost_val is not None:
+            est_cost = float(cost_val)
+    except Exception:
+        est_cost = None
+
+    return (
+        str(content),
+        response_id,
+        int(prompt_tokens) if prompt_tokens is not None else None,
+        int(completion_tokens) if completion_tokens is not None else None,
+        int(total_tokens) if total_tokens is not None else None,
+        est_cost,
+    )
+
+
+def _extract_completion_parts(response: Any) -> tuple[str, str | None, int | None]:
+    """Extract content text, response id, and total_tokens from a LiteLLM completion response."""
+    content, response_id, _, _, total_tokens, _ = _extract_completion_metrics(response)
+    return content, response_id, total_tokens
 
 
 def _litellm_call_kwargs(
@@ -473,25 +510,70 @@ def run_gemini_smoke_test(
     completion_fn: Callable[..., Any] | None = None,
 ) -> GeminiSmokeTestReport:
     """Execute the full 1-patient LiteLLM-routed structured audit + triage smoke test."""
+    t0 = time.perf_counter()
+    call_completion = completion_fn or litellm.completion
     resolved_reasoning_model = reasoning_model or resolve_default_model()
     resolved_triage_model = triage_model or resolved_reasoning_model
     allowed_ecqm_ids = _extract_valid_ecqm_ids(patient_payload)
 
-    brief, stripped_ids, omitted_ids, response_id, total_tokens = run_structured_clinical_brief(
-        patient_payload,
-        model=resolved_reasoning_model,
-        api_base=api_base,
-        completion_fn=completion_fn,
+    brief_prompt = _build_patient_prompt_input(patient_payload, allowed_ecqm_ids)
+    brief_resp = call_completion(
+        **_litellm_call_kwargs(
+            model=resolved_reasoning_model,
+            system_prompt=NEUTRAL_CLINICAL_AUDIT_SYSTEM_PROMPT,
+            user_prompt=brief_prompt,
+            response_format=GeminiClinicalBrief,
+            api_base=api_base,
+        )
+    )
+    (
+        brief_text,
+        response_id,
+        brief_prompt_toks,
+        brief_comp_toks,
+        brief_total_toks,
+        brief_cost,
+    ) = _extract_completion_metrics(brief_resp)
+    raw_brief = GeminiClinicalBrief.model_validate_json(brief_text)
+    brief, stripped_ids, omitted_ids = apply_ecqm_denominator_guardrail(
+        raw_brief, allowed_ecqm_ids
     )
 
     triage_results: list[CalibratedDecisionResult] = []
+    triage_response_id: str | None = None
+    triage_prompt_toks: int | None = None
+    triage_comp_toks: int | None = None
+    triage_total_toks: int | None = None
+    triage_cost: float | None = None
+
     if include_triage:
-        triage_results = run_calibrated_triage(
-            patient_payload,
-            model=resolved_triage_model,
-            api_base=api_base,
-            completion_fn=completion_fn,
+        triage_prompt = _build_triage_prompt_input(
+            patient_payload, allowed_ecqm_ids, TRIAGE_QUESTIONS
         )
+        triage_resp = call_completion(
+            **_litellm_call_kwargs(
+                model=resolved_triage_model,
+                system_prompt=NEUTRAL_CLINICAL_AUDIT_SYSTEM_PROMPT,
+                user_prompt=triage_prompt,
+                response_format=CalibratedTriageBundle,
+                api_base=api_base,
+            )
+        )
+        (
+            triage_text,
+            triage_response_id,
+            triage_prompt_toks,
+            triage_comp_toks,
+            triage_total_toks,
+            triage_cost,
+        ) = _extract_completion_metrics(triage_resp)
+        bundle = CalibratedTriageBundle.model_validate_json(triage_text)
+        by_id = {item.question_id: item for item in bundle.decisions}
+        triage_results = [by_id[qid] for qid in TRIAGE_QUESTIONS if qid in by_id]
+
+    costs = [c for c in (brief_cost, triage_cost) if c is not None]
+    total_cost = round(sum(costs), 6) if costs else None
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     return GeminiSmokeTestReport(
         patient_id=str(patient_payload.get("patient_id") or brief.patient_id),
@@ -505,5 +587,13 @@ def run_gemini_smoke_test(
         clinical_brief=brief,
         calibrated_triage=triage_results,
         response_id=response_id,
-        total_tokens=total_tokens,
+        triage_response_id=triage_response_id,
+        prompt_tokens=brief_prompt_toks,
+        completion_tokens=brief_comp_toks,
+        total_tokens=brief_total_toks,
+        triage_prompt_tokens=triage_prompt_toks,
+        triage_completion_tokens=triage_comp_toks,
+        triage_total_tokens=triage_total_toks,
+        estimated_cost_usd=total_cost,
+        latency_ms=elapsed_ms,
     )
