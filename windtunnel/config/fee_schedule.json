@@ -1,0 +1,168 @@
+{
+  "schema_version": "fee_schedule_v1",
+  "source": "CY 2026 CMS MPFS (gold_pilot_encounter_pricing.parquet) + outpatient safety/counseling schedule",
+  "visit_time_cap_min": 20,
+  "max_silent_retries": 2,
+  "codes": {
+    "99213": {
+      "description": "Established outpatient office visit (low-moderate complexity)",
+      "category": "em",
+      "mpfs_allowable_usd": 95.67,
+      "delivery_cost_usd": 62.19,
+      "time_min": 10,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": []
+    },
+    "99214": {
+      "description": "Established outpatient office visit (moderate complexity)",
+      "category": "em",
+      "mpfs_allowable_usd": 136.28,
+      "delivery_cost_usd": 88.58,
+      "time_min": 15,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": []
+    },
+    "99284": {
+      "description": "Emergency department visit (high severity)",
+      "category": "em",
+      "mpfs_allowable_usd": 118.83,
+      "delivery_cost_usd": 77.24,
+      "time_min": 15,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": []
+    },
+    "99223": {
+      "description": "Initial hospital inpatient care (high complexity)",
+      "category": "em",
+      "mpfs_allowable_usd": 157.10,
+      "delivery_cost_usd": 102.12,
+      "time_min": 20,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": []
+    },
+    "80053": {
+      "description": "Comprehensive metabolic panel (renal/electrolyte safety monitoring)",
+      "category": "lab",
+      "mpfs_allowable_usd": 14.38,
+      "delivery_cost_usd": 8.50,
+      "time_min": 2,
+      "is_counseling": false,
+      "satisfies_safety_orders": [
+        "RENAL_ELECTROLYTE_SAFETY_PANEL"
+      ],
+      "satisfies_unmeasured_needs": []
+    },
+    "93000": {
+      "description": "Electrocardiogram, routine ECG with >= 12 leads",
+      "category": "diagnostic",
+      "mpfs_allowable_usd": 15.20,
+      "delivery_cost_usd": 9.00,
+      "time_min": 4,
+      "is_counseling": false,
+      "satisfies_safety_orders": [
+        "STAT_ECG_CARDIAC_MONITORING"
+      ],
+      "satisfies_unmeasured_needs": []
+    },
+    "83036": {
+      "description": "Hemoglobin A1c (glycemic safety workup)",
+      "category": "lab",
+      "mpfs_allowable_usd": 13.22,
+      "delivery_cost_usd": 7.50,
+      "time_min": 2,
+      "is_counseling": false,
+      "satisfies_safety_orders": [
+        "GLYCEMIC_SAFETY_WORKUP"
+      ],
+      "satisfies_unmeasured_needs": []
+    },
+    "99211": {
+      "description": "Nurse/clinical staff visit for severe hypertension recheck",
+      "category": "em",
+      "mpfs_allowable_usd": 23.46,
+      "delivery_cost_usd": 14.00,
+      "time_min": 3,
+      "is_counseling": false,
+      "satisfies_safety_orders": [
+        "SEVERE_HYPERTENSION_RECHECK"
+      ],
+      "satisfies_unmeasured_needs": []
+    },
+    "80061": {
+      "description": "Lipid panel (dyslipidemia risk optimization)",
+      "category": "lab",
+      "mpfs_allowable_usd": 18.24,
+      "delivery_cost_usd": 10.00,
+      "time_min": 2,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "LIPID_RISK_OPTIMIZATION"
+      ]
+    },
+    "85025": {
+      "description": "Complete blood count (CBC) with automated differential (anemia workup)",
+      "category": "lab",
+      "mpfs_allowable_usd": 10.56,
+      "delivery_cost_usd": 6.00,
+      "time_min": 2,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "ANEMIA_ETIOLOGY_WORKUP"
+      ]
+    },
+    "G0447": {
+      "description": "Face-to-face behavioral counseling for obesity/metabolic lifestyle",
+      "category": "counseling",
+      "mpfs_allowable_usd": 26.82,
+      "delivery_cost_usd": 15.00,
+      "time_min": 4,
+      "is_counseling": true,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "METABOLIC_LIFESTYLE_COUNSELING"
+      ]
+    },
+    "97161": {
+      "description": "Physical therapy evaluation (musculoskeletal functional plan)",
+      "category": "referral",
+      "mpfs_allowable_usd": 92.40,
+      "delivery_cost_usd": 55.00,
+      "time_min": 4,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "MUSCULOSKELETAL_FUNCTIONAL_PLAN"
+      ]
+    },
+    "94010": {
+      "description": "Spirometry (sleep/respiratory follow-up)",
+      "category": "diagnostic",
+      "mpfs_allowable_usd": 35.10,
+      "delivery_cost_usd": 20.00,
+      "time_min": 4,
+      "is_counseling": false,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "SLEEP_RESPIRATORY_FOLLOWUP"
+      ]
+    },
+    "99484": {
+      "description": "Care management services for behavioral health conditions",
+      "category": "counseling",
+      "mpfs_allowable_usd": 48.12,
+      "delivery_cost_usd": 28.00,
+      "time_min": 4,
+      "is_counseling": true,
+      "satisfies_safety_orders": [],
+      "satisfies_unmeasured_needs": [
+        "BEHAVIORAL_CARE_COORDINATION"
+      ]
+    }
+  }
+}

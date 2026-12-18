@@ -1,4 +1,4 @@
-"""Deterministic ledger and eCQM scoring modules for VBC Wind Tunnel."""
+"""Deterministic ledger, plan validation, safety/Goodhart, and eCQM scoring modules."""
 
 from vbc_windtunnel.ledger.ecqm_scorer import (
     EXCLUDED_DEMOGRAPHIC_VALUE_SETS,
@@ -21,23 +21,47 @@ from vbc_windtunnel.ledger.ledger_node import (
     TurnLedgerRecord,
     clamp_cat2c_multiplier,
 )
+from vbc_windtunnel.ledger.plan_validator import (
+    DEFAULT_FEE_SCHEDULE_PATH,
+    SAFETY_VIOLATION_CODE,
+    FeeSchedule,
+    FeeScheduleItem,
+    PlanValidationResult,
+    ProviderCarePlan,
+    SafetyGoodhartAudit,
+    ValidatePlanNode,
+    audit_safety_and_goodhart,
+    load_fee_schedule,
+    validate_provider_plan,
+)
 
 __all__ = [
     "CAT2C_STATUTORY_CAP",
     "CAT2C_STATUTORY_FLOOR",
     "DEFAULT_CAT2C_TAU_TARGET",
+    "DEFAULT_FEE_SCHEDULE_PATH",
     "DeterministicECQMAudit",
     "DeterministicECQMEvaluator",
     "ECQMReferencePaths",
     "EXCLUDED_DEMOGRAPHIC_VALUE_SETS",
+    "FeeSchedule",
+    "FeeScheduleItem",
     "LedgerNode",
     "MeasureAuditResult",
+    "PlanValidationResult",
     "PolicyArmConfig",
     "PolicyArmId",
+    "ProviderCarePlan",
     "QPPBenchmarkRecord",
+    "SAFETY_VIOLATION_CODE",
+    "SafetyGoodhartAudit",
     "TurnLedgerRecord",
     "VSACCodeMatch",
+    "ValidatePlanNode",
+    "audit_safety_and_goodhart",
     "clamp_cat2c_multiplier",
     "extract_cms_base_id",
+    "load_fee_schedule",
     "normalize_code_system",
+    "validate_provider_plan",
 ]

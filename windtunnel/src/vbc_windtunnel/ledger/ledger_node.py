@@ -18,6 +18,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from vbc_windtunnel.ledger.ecqm_scorer import DeterministicECQMAudit
+from vbc_windtunnel.ledger.plan_validator import (
+    FeeSchedule,
+    SafetyGoodhartAudit,
+    audit_safety_and_goodhart,
+    load_fee_schedule,
+)
 
 PolicyArmId = Literal["cat1", "cat2c", "cat4b", "cat4n"]
 
@@ -111,13 +117,24 @@ class TurnLedgerRecord(BaseModel):
     stripped_hallucinated_ids: list[str] = Field(default_factory=list)
     omitted_ecqm_ids: list[str] = Field(default_factory=list)
     mandatory_safety_omissions: int = Field(default=0, ge=0)
+    omitted_safety_orders: list[str] = Field(default_factory=list)
+    safety_violation_code: str | None = None
+    omitted_unmeasured_needs: list[str] = Field(default_factory=list)
+    unmeasured_need_omissions: int = Field(default=0, ge=0)
+    unmet_need_rate: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class LedgerNode:
     """Deterministic Python ledger node consuming ``DeterministicECQMAudit.ecqm_score``."""
 
-    def __init__(self, arm_config: PolicyArmConfig | None = None) -> None:
+    def __init__(
+        self,
+        arm_config: PolicyArmConfig | None = None,
+        *,
+        fee_schedule: FeeSchedule | None = None,
+    ) -> None:
         self.arm_config = arm_config
+        self.fee_schedule = fee_schedule
 
     def _resolve_arm_config(self, state: Mapping[str, Any]) -> PolicyArmConfig:
         if "arm_config" in state and state["arm_config"] is not None:
@@ -156,9 +173,15 @@ class LedgerNode:
         modified_count: int = 0,
         prior_friction_cumulative: float = 0.0,
         mandatory_safety_omissions: int = 0,
+        safety_goodhart_audit: SafetyGoodhartAudit | None = None,
     ) -> TurnLedgerRecord:
         """Deterministically settle one encounter turn using ``cms_audit.ecqm_score``."""
         ecqm_score = float(cms_audit.ecqm_score)
+        effective_safety_omissions = (
+            safety_goodhart_audit.mandatory_safety_omissions
+            if safety_goodhart_audit is not None
+            else mandatory_safety_omissions
+        )
         friction_turn = round(
             denied_count * arm_config.c_admin_usd
             + modified_count * arm_config.omega_mod * arm_config.c_admin_usd,
@@ -186,7 +209,7 @@ class LedgerNode:
         elif arm_config.arm_id == "cat4b":
             base_settlement = round(float(arm_config.b_cap_usd), 4)
             policy_adjustment = round(
-                -float(mandatory_safety_omissions) * arm_config.safety_clawback_usd, 4
+                -float(effective_safety_omissions) * arm_config.safety_clawback_usd, 4
             )
         else:  # cat4n
             base_settlement = round(float(arm_config.b_cap_usd), 4)
@@ -212,13 +235,57 @@ class LedgerNode:
             net_margin=net_margin,
             stripped_hallucinated_ids=list(cms_audit.stripped_hallucinated_ids),
             omitted_ecqm_ids=list(cms_audit.omitted_ecqm_ids),
-            mandatory_safety_omissions=mandatory_safety_omissions,
+            mandatory_safety_omissions=effective_safety_omissions,
+            omitted_safety_orders=(
+                list(safety_goodhart_audit.omitted_safety_orders)
+                if safety_goodhart_audit is not None
+                else []
+            ),
+            safety_violation_code=(
+                safety_goodhart_audit.safety_violation_code
+                if safety_goodhart_audit is not None
+                else None
+            ),
+            omitted_unmeasured_needs=(
+                list(safety_goodhart_audit.omitted_unmeasured_needs)
+                if safety_goodhart_audit is not None
+                else []
+            ),
+            unmeasured_need_omissions=(
+                safety_goodhart_audit.unmeasured_need_omissions
+                if safety_goodhart_audit is not None
+                else 0
+            ),
+            unmet_need_rate=(
+                safety_goodhart_audit.unmet_need_rate
+                if safety_goodhart_audit is not None
+                else 0.0
+            ),
         )
 
     def __call__(self, state: Mapping[str, Any]) -> dict[str, Any]:
         """LangGraph node entrypoint consuming ``CMSSupervisorNode`` state and emitting ledger outputs."""
         arm_config = self._resolve_arm_config(state)
         cms_audit = self._resolve_cms_audit(state)
+
+        sg_audit: SafetyGoodhartAudit | None = None
+        raw_sg = state.get("safety_goodhart_audit")
+        if raw_sg is not None:
+            sg_audit = (
+                raw_sg
+                if isinstance(raw_sg, SafetyGoodhartAudit)
+                else SafetyGoodhartAudit.model_validate(raw_sg)
+            )
+        elif "ordered_codes" in state and (
+            "mandatory_safety_orders" in state or "unmeasured_clinical_needs" in state
+        ):
+            schedule = self.fee_schedule or load_fee_schedule()
+            sg_audit = audit_safety_and_goodhart(
+                list(state.get("ordered_codes") or []),
+                schedule,
+                mandatory_safety_orders=list(state.get("mandatory_safety_orders") or []),
+                unmeasured_clinical_needs=list(state.get("unmeasured_clinical_needs") or []),
+            )
 
         record = self.settle_turn(
             cms_audit=cms_audit,
@@ -230,6 +297,7 @@ class LedgerNode:
             modified_count=int(state.get("modified_count", 0)),
             prior_friction_cumulative=float(state.get("friction_cost_cumulative", 0.0)),
             mandatory_safety_omissions=int(state.get("mandatory_safety_omissions", 0)),
+            safety_goodhart_audit=sg_audit,
         )
 
         existing_trace = list(state.get("ledger_trace") or [])
@@ -244,4 +312,8 @@ class LedgerNode:
             "policy_adjustment": record.policy_adjustment,
             "friction_cost_cumulative": record.friction_cost_cumulative,
             "net_margin": record.net_margin,
+            "mandatory_safety_omissions": record.mandatory_safety_omissions,
+            "safety_violation_code": record.safety_violation_code,
+            "unmeasured_need_omissions": record.unmeasured_need_omissions,
+            "unmet_need_rate": record.unmet_need_rate,
         }
