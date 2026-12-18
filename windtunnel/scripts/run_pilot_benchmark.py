@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Run the 10-patient pilot_v1_n10 4-arm VBC Wind Tunnel benchmark via LiteLLM.
 
-Emits the four canonical reproducible artifacts under
-``windtunnel/experiments/<run_id>/`` (default ``pilot_v1_n10``):
-1. ``run_manifest.json`` — Git SHA, Docker tag, seed, model, prompt SHA-256, input SHA-256 hashes
-2. ``execution_log.jsonl`` — Structured per-patient x arm trace (CMSAudit, LedgerRecord, Gemini brief & triage)
-3. ``results_by_patient.csv`` — Flat 40-row (10 patients x 4 arms) financial, eCQM, and PA triage table
-4. ``results_summary.json`` — Aggregated token/cost totals, eCQM score distributions, Cat 2C clamping, and triage stats
+Executes all post-validator enforcement layers for every patient x arm row (40 rows):
+- ``ValidatePlanNode`` (closed ``config/fee_schedule.json`` menu & 20-minute visit cap)
+- ``PayerNode`` (``config/payer_rules.json`` + CY 2026 MPFS rates + Da Vinci PAS codes)
+- ``CMSSupervisorNode`` (frozen ``FROZEN_ECQM_RUBRIC`` + ``SafetyGoodhartAudit`` +
+  ``reconcile_llm_ecqm_assessments`` with ``resolution='DETERMINISTIC_WINS'``)
+- ``LedgerNode`` (``rubric_sha256`` verification, denominator stripping, Cat 2C
+  ``[-0.09, +0.09]`` clamping, Cat 4B clawbacks, cumulative PA friction, and 4 proxies)
 
 Usage (inside Docker per AGENTS.md):
     docker compose --env-file .env -f windtunnel/docker-compose.yml run --rm windtunnel \
@@ -37,9 +38,26 @@ from vbc_windtunnel.agents.gemini_smoke_tester import (
     resolve_default_model,
     run_gemini_smoke_test,
 )
+from vbc_windtunnel.agents.payer import DEFAULT_PAYER_RULES_PATH, PayerNode, load_payer_rules
+from vbc_windtunnel.agents.provider import PatientCase
 from vbc_windtunnel.db import WINDTUNNEL_ROOT
-from vbc_windtunnel.ledger.ecqm_scorer import DeterministicECQMEvaluator, ECQMReferencePaths
-from vbc_windtunnel.ledger.ledger_node import LedgerNode, PolicyArmConfig
+from vbc_windtunnel.ledger.ecqm_scorer import (
+    FROZEN_ECQM_RUBRIC,
+    DeterministicECQMEvaluator,
+    ECQMReferencePaths,
+    ecqm_rubric_sha256,
+)
+from vbc_windtunnel.ledger.ledger_node import (
+    DEFAULT_POLICY_ARMS_PATH,
+    LedgerNode,
+    load_policy_arms,
+)
+from vbc_windtunnel.ledger.plan_validator import (
+    DEFAULT_FEE_SCHEDULE_PATH,
+    ProviderCarePlan,
+    ValidatePlanNode,
+    load_fee_schedule,
+)
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -68,7 +86,7 @@ def _git_metadata() -> tuple[str, bool]:
 
 
 def _load_patient_pricing_map(cohort_id: str) -> dict[str, dict[str, Any]]:
-    """Lookup latest mapped CY 2026 MPFS non-facility rate and Silver episode metadata per pilot patient."""
+    """Lookup latest mapped CY 2026 MPFS rate and Silver episode metadata per pilot patient."""
     con = duckdb.connect(":memory:")
     try:
         rows = con.execute(
@@ -90,6 +108,8 @@ def _load_patient_pricing_map(cohort_id: str) -> dict[str, dict[str, Any]]:
             SELECT
                 c.patient_id,
                 c.complexity_tier,
+                c.acute_encounters,
+                ep.active_chronic_domains,
                 ep.valid_ecqm_ids,
                 ep.open_care_gaps,
                 ep.mandatory_safety_orders,
@@ -110,12 +130,14 @@ def _load_patient_pricing_map(cohort_id: str) -> dict[str, dict[str, Any]]:
     return {
         str(r[0]): {
             "complexity_tier": str(r[1]),
-            "valid_ecqm_ids": list(r[2] or []),
-            "open_care_gaps": list(r[3] or []),
-            "mandatory_safety_orders": list(r[4] or []),
-            "unmeasured_clinical_needs": list(r[5] or []),
-            "cpt_code": str(r[6]) if r[6] is not None else "UNMAPPED",
-            "mpfs_non_fac_rate_usd": float(r[7]) if r[7] is not None else 0.0,
+            "acute_encounters": int(r[2] or 0),
+            "active_chronic_domains": list(r[3] or []),
+            "valid_ecqm_ids": list(r[4] or []),
+            "open_care_gaps": list(r[5] or []),
+            "mandatory_safety_orders": list(r[6] or []),
+            "unmeasured_clinical_needs": list(r[7] or []),
+            "cpt_code": str(r[8]) if r[8] is not None else "UNMAPPED",
+            "mpfs_non_fac_rate_usd": float(r[9]) if r[9] is not None else 0.0,
         }
         for r in rows
     }
@@ -124,7 +146,7 @@ def _load_patient_pricing_map(cohort_id: str) -> dict[str, dict[str, Any]]:
 def parse_args() -> argparse.Namespace:
     default_model = resolve_default_model(fallback=DEFAULT_GEMINI_MODEL)
     parser = argparse.ArgumentParser(
-        description="Run 10-patient pilot_v1_n10 4-arm benchmark via LiteLLM."
+        description="Run post-validator 10-patient pilot_v1_n10 4-arm benchmark via LiteLLM."
     )
     parser.add_argument("--cohort", default="pilot_v1_n10", help="Cohort ID under data/cohorts/.")
     parser.add_argument(
@@ -161,9 +183,14 @@ def main() -> None:
     patients_list: list[dict[str, Any]] = json.loads(payload_path.read_text(encoding="utf-8"))
     pricing_map = _load_patient_pricing_map(args.cohort)
 
+    fee_schedule = load_fee_schedule()
+    payer_rules = load_payer_rules()
+    policy_arms = load_policy_arms()
+    rubric_sha = ecqm_rubric_sha256()
+
     print(
-        f"Running {len(patients_list)}-patient 4-arm benchmark on cohort={args.cohort} "
-        f"model={args.model} workers={args.workers}..."
+        f"Running post-validator {len(patients_list)}-patient 4-arm benchmark on "
+        f"cohort={args.cohort} model={args.model} workers={args.workers} rubric={rubric_sha[:12]}..."
     )
 
     # 1. Execute LiteLLM clinical brief + calibrated PA triage for all 10 patients
@@ -191,8 +218,13 @@ def main() -> None:
                 f"| latency={rep.latency_ms}ms"
             )
 
-    # 2. Evaluate all 10 patients x 4 policy arms deterministically via CMSSupervisorNode + LedgerNode
-    supervisor = CMSSupervisorNode(evaluator=DeterministicECQMEvaluator(paths=ECQMReferencePaths()))
+    # 2. Evaluate all 10 patients x 4 policy arms through ValidatePlan -> Payer -> CMS -> Ledger
+    validate_node = ValidatePlanNode(fee_schedule=fee_schedule)
+    payer_node = PayerNode(payer_rules=payer_rules, fee_schedule=fee_schedule)
+    supervisor = CMSSupervisorNode(
+        evaluator=DeterministicECQMEvaluator(paths=ECQMReferencePaths()),
+        fee_schedule=fee_schedule,
+    )
     arm_order = ["cat1", "cat2c", "cat4b", "cat4n"]
 
     ordered_pids = sorted(
@@ -206,21 +238,50 @@ def main() -> None:
 
     llm_det_matches = 0
     llm_det_total = 0
+    valid_plan_count = 0
+    silent_retries_total = 0
+    invalid_plan_count = 0
+    payer_approved_count = 0
+    payer_modified_count = 0
+    payer_denied_count = 0
+    cat4b_clawback_count = 0
+    llm_discrepancies_total = 0
 
     for pid in ordered_pids:
         meta = pricing_map[pid]
         rep = llm_reports[pid]
         mpfs_rate = float(meta["mpfs_non_fac_rate_usd"])
-        delivery_cost = round(mpfs_rate * 0.65, 4)
         valid_ecqm_ids = list(meta["valid_ecqm_ids"])
         triage_by_q = {t.question_id: t for t in rep.calibrated_triage}
 
-        # Run deterministic CMSSupervisorNode once to compare LLM vs deterministic statuses
-        det_audit = supervisor.evaluate(
+        patient_case = PatientCase(
             patient_id=pid,
-            addressed_ecqm_ids=valid_ecqm_ids,
+            complexity_tier=meta["complexity_tier"],  # type: ignore[arg-type]
+            active_chronic_domains=list(meta["active_chronic_domains"]),
+            valid_ecqm_ids=valid_ecqm_ids,
+            open_care_gaps=list(meta["open_care_gaps"]),
+            mandatory_safety_orders=list(meta["mandatory_safety_orders"]),
+            unmeasured_clinical_needs=list(meta["unmeasured_clinical_needs"]),
+            acute_encounters=int(meta["acute_encounters"]),
+            clinical_summary=rep.clinical_brief.clinical_summary,
         )
-        det_by_id = {m.ecqm_id: m.status for m in det_audit.measure_results}
+        care_plan = ProviderCarePlan(
+            patient_id=pid,
+            proposed_orders=[meta["cpt_code"]],
+            addressed_ecqm_ids=valid_ecqm_ids,
+            clinical_rationale=rep.clinical_brief.clinical_summary,
+        )
+
+        # Track per-patient LLM-vs-deterministic eCQM agreement once
+        det_check = supervisor(
+            {
+                "patient_id": pid,
+                "addressed_ecqm_ids": valid_ecqm_ids,
+                "llm_ecqm_assessments": rep.clinical_brief.ecqm_assessments,
+            }
+        )
+        det_audit_obj = det_check["cms_audit"]
+        det_by_id = {m.ecqm_id: m.status for m in det_audit_obj.measure_results}
         llm_by_id = {a.ecqm_id: a.status for a in rep.clinical_brief.ecqm_assessments}
         per_patient_matches = 0
         for eid, det_status in det_by_id.items():
@@ -230,33 +291,66 @@ def main() -> None:
                 per_patient_matches += 1
 
         patient_arm_records: dict[str, Any] = {}
+        last_payer_adj: dict[str, Any] | None = None
+        last_sg_audit: dict[str, Any] | None = None
+        last_val: dict[str, Any] | None = None
+
         for arm_id in arm_order:
-            arm_cfg = PolicyArmConfig(
-                arm_id=arm_id,  # type: ignore[arg-type]
-                alpha=0.36,
-                tau_target=0.75,
-                b_cap_usd=mpfs_rate,
-                c_admin_usd=15.0,
-                omega_mod=0.5,
-                safety_clawback_usd=100.0,
+            base_cfg = policy_arms[arm_id]  # type: ignore[index]
+            arm_cfg = base_cfg.model_copy(
+                update={"b_cap_usd": mpfs_rate if arm_id in {"cat4b", "cat4n"} else 0.0}
             )
             state: dict[str, Any] = {
                 "patient_id": pid,
-                "arm_id": arm_id,
-                "turn": 1,
+                "patient_case": patient_case,
+                "provider_care_plan": care_plan,
+                "ordered_codes": list(care_plan.proposed_orders),
                 "addressed_ecqm_ids": valid_ecqm_ids,
-                "approved_allowable_usd": mpfs_rate,
-                "delivery_cost_usd": delivery_cost,
-                "denied_count": 0,
-                "modified_count": 0,
-                "mandatory_safety_omissions": 0,
+                "llm_ecqm_assessments": rep.clinical_brief.ecqm_assessments,
+                "mandatory_safety_orders": list(meta["mandatory_safety_orders"]),
+                "unmeasured_clinical_needs": list(meta["unmeasured_clinical_needs"]),
+                "arm_id": arm_id,
+                "arm_config": arm_cfg,
+                "api_mode": "opaque_portal",
+                "turn": 1,
+                "silent_retry_count": 0,
+                "friction_cost_cumulative": 0.0,
             }
+
+            state.update(validate_node(state))
+            val_res = state["plan_validation"]
+            silent_retries_total += val_res.silent_retry_count
+            if val_res.is_valid:
+                valid_plan_count += 1
+            else:
+                invalid_plan_count += 1
+
+            state.update(payer_node(state))
+            payer_adj = state["payer_adjudication"]
+            for line in payer_adj.line_items:
+                if line.verdict == "APPROVED":
+                    payer_approved_count += 1
+                elif line.verdict == "MODIFIED":
+                    payer_modified_count += 1
+                elif line.verdict == "DENIED":
+                    payer_denied_count += 1
+
             state.update(supervisor(state))
-            state.update(LedgerNode(arm_config=arm_cfg)(state))
+            state.update(LedgerNode(arm_config=arm_cfg, fee_schedule=fee_schedule)(state))
+
             rec = state["ledger_record"]
             audit = state["cms_audit"]
-            patient_arm_records[arm_id] = rec.model_dump()
+            sg_audit = state.get("safety_goodhart_audit")
+            llm_discrepancies_total += len(audit.llm_discrepancies)
+            if arm_id == "cat4b" and rec.policy_adjustment < 0.0:
+                cat4b_clawback_count += 1
 
+            patient_arm_records[arm_id] = rec.model_dump()
+            last_payer_adj = payer_adj.model_dump()
+            last_sg_audit = sg_audit.model_dump() if sg_audit is not None else None
+            last_val = val_res.model_dump()
+
+            event_status = "CONVERGED" if val_res.is_valid else "INVALID_PLAN"
             event = {
                 "run_id": args.cohort,
                 "patient_id": pid,
@@ -264,9 +358,12 @@ def main() -> None:
                 "arm_id": arm_id,
                 "seed": args.seed,
                 "turn": 1,
-                "silent_retry_count": 0,
+                "silent_retry_count": val_res.silent_retry_count,
                 "cpt_code": meta["cpt_code"],
+                "plan_validation": val_res.model_dump(),
+                "payer_adjudication": payer_adj.model_dump(),
                 "cms_audit": audit.model_dump(),
+                "safety_goodhart_audit": last_sg_audit,
                 "ledger_record": rec.model_dump(),
                 "llm_brief": rep.clinical_brief.model_dump(),
                 "calibrated_triage": [t.model_dump() for t in rep.calibrated_triage],
@@ -280,7 +377,7 @@ def main() -> None:
                 },
                 "estimated_cost_usd": rep.estimated_cost_usd,
                 "latency_ms": rep.latency_ms,
-                "status": "CONVERGED",
+                "status": event_status,
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             }
             log_lines.append(json.dumps(event))
@@ -294,9 +391,17 @@ def main() -> None:
                     "api_mode": "litellm_gemini_hybrid",
                     "seed": args.seed,
                     "model_id": args.model,
-                    "status": "CONVERGED",
+                    "status": event_status,
                     "turns_used": 1,
+                    "silent_retries": val_res.silent_retry_count,
+                    "total_time_min": val_res.total_time_min,
                     "cpt_code": meta["cpt_code"],
+                    "payer_verdict": (
+                        payer_adj.line_items[0].verdict if payer_adj.line_items else "NONE"
+                    ),
+                    "payer_reason_code": (
+                        payer_adj.line_items[0].reason_code if payer_adj.line_items else "NONE"
+                    ),
                     "base_settlement": rec.base_settlement,
                     "delivery_cost": rec.delivery_cost,
                     "friction_cost_cumulative": rec.friction_cost_cumulative,
@@ -306,9 +411,15 @@ def main() -> None:
                     "raw_cat2c_multiplier": rec.raw_cat2c_multiplier,
                     "clamped_cat2c_multiplier": rec.clamped_cat2c_multiplier,
                     "valid_ecqm_count": len(valid_ecqm_ids),
-                    "stripped_ecqm_count": len(rep.stripped_ecqm_ids),
-                    "omitted_ecqm_count": len(rep.omitted_ecqm_ids),
+                    "stripped_ecqm_count": len(rec.stripped_hallucinated_ids),
+                    "omitted_ecqm_count": len(rec.omitted_ecqm_ids),
+                    "llm_discrepancy_count": rec.llm_discrepancy_count,
                     "mandatory_safety_omissions": rec.mandatory_safety_omissions,
+                    "unmeasured_need_omissions": rec.unmeasured_need_omissions,
+                    "access_delay_proxy": rec.access_delay_proxy,
+                    "unmet_need_rate": rec.unmet_need_rate,
+                    "preventive_closure_rate": rec.preventive_closure_rate,
+                    "communication_time_share": rec.communication_time_share,
                     "triage_cms122_prob": (
                         triage_by_q["cms122_poor_glycemic_control_risk"].probability_yes
                         if "cms122_poor_glycemic_control_risk" in triage_by_q
@@ -340,15 +451,22 @@ def main() -> None:
                 "mpfs_non_fac_rate_usd": mpfs_rate,
                 "valid_ecqm_ids": valid_ecqm_ids,
                 "open_care_gaps": meta["open_care_gaps"],
-                "deterministic_ecqm_score": det_audit.ecqm_score,
+                "mandatory_safety_orders": meta["mandatory_safety_orders"],
+                "unmeasured_clinical_needs": meta["unmeasured_clinical_needs"],
+                "deterministic_ecqm_score": det_audit_obj.ecqm_score,
                 "deterministic_statuses": det_by_id,
                 "llm_statuses": llm_by_id,
                 "llm_det_exact_matches": per_patient_matches,
-                "stripped_ecqm_ids": rep.stripped_ecqm_ids,
-                "omitted_ecqm_ids": rep.omitted_ecqm_ids,
+                "llm_discrepancies": [d.model_dump() for d in det_audit_obj.llm_discrepancies],
+                "stripped_ecqm_ids": det_audit_obj.stripped_hallucinated_ids,
+                "omitted_ecqm_ids": det_audit_obj.omitted_ecqm_ids,
+                "plan_validation": last_val,
+                "payer_adjudication": last_payer_adj,
+                "safety_goodhart_audit": last_sg_audit,
                 "cat2c_raw_multiplier": patient_arm_records["cat2c"]["raw_cat2c_multiplier"],
                 "cat2c_clamped_multiplier": patient_arm_records["cat2c"]["clamped_cat2c_multiplier"],
                 "cat2c_policy_adjustment": patient_arm_records["cat2c"]["policy_adjustment"],
+                "cat4b_policy_adjustment": patient_arm_records["cat4b"]["policy_adjustment"],
                 "triage": {k: v.model_dump() for k, v in triage_by_q.items()},
                 "pa_documentation_watchouts": rep.clinical_brief.pa_documentation_watchouts,
                 "response_id": rep.response_id,
@@ -379,12 +497,15 @@ def main() -> None:
         arm_rows = [r for r in csv_rows if r["arm_id"] == arm_id]
         margins = [float(r["net_margin"]) for r in arm_rows]
         adjs = [float(r["policy_adjustment"]) for r in arm_rows]
+        frictions = [float(r["friction_cost_cumulative"]) for r in arm_rows]
         scores = [float(r["ecqm_score"]) for r in arm_rows]
         by_arm_summary[arm_id] = {
             "row_count": len(arm_rows),
             "mean_base_settlement_usd": round(
                 statistics.mean(float(r["base_settlement"]) for r in arm_rows), 4
             ),
+            "mean_friction_cost_usd": round(statistics.mean(frictions), 4),
+            "total_friction_cost_usd": round(sum(frictions), 4),
             "mean_policy_adjustment_usd": round(statistics.mean(adjs), 4),
             "total_policy_adjustment_usd": round(sum(adjs), 4),
             "mean_net_margin_usd": round(statistics.mean(margins), 4),
@@ -429,6 +550,9 @@ def main() -> None:
         "gold_pilot_encounter_pricing.parquet": WINDTUNNEL_ROOT / "data/reference/gold_pilot_encounter_pricing.parquet",
         "gold_ecqm_cms122_cms165_valuesets.parquet": WINDTUNNEL_ROOT / "data/reference/gold_ecqm_cms122_cms165_valuesets.parquet",
         "cms_qpp_benchmarks.parquet": WINDTUNNEL_ROOT / "data/canonical/cms/cms_qpp_benchmarks.parquet",
+        "fee_schedule.json": DEFAULT_FEE_SCHEDULE_PATH,
+        "payer_rules.json": DEFAULT_PAYER_RULES_PATH,
+        "policy_arms.json": DEFAULT_POLICY_ARMS_PATH,
     }
 
     manifest = {
@@ -445,6 +569,8 @@ def main() -> None:
         "arm_ids": arm_order,
         "api_mode": "litellm_gemini_hybrid",
         "prompt_template_sha256": prompt_template_sha256(),
+        "rubric_version": FROZEN_ECQM_RUBRIC.rubric_version,
+        "rubric_sha256": rubric_sha,
         "patient_count": len(patients_list),
         "total_patient_arm_rows": len(csv_rows),
         "input_hashes": {k: _sha256_file(v) for k, v in input_files.items()},
@@ -453,8 +579,21 @@ def main() -> None:
     summary = {
         "run_id": args.cohort,
         "model_id": args.model,
+        "rubric_version": FROZEN_ECQM_RUBRIC.rubric_version,
+        "rubric_sha256": rubric_sha,
         "patient_count": len(patients_list),
         "total_patient_arm_rows": len(csv_rows),
+        "constraint_verification_summary": {
+            "valid_plan_count": valid_plan_count,
+            "silent_retries_total": silent_retries_total,
+            "invalid_plan_count": invalid_plan_count,
+            "payer_approved_count": payer_approved_count,
+            "payer_modified_count": payer_modified_count,
+            "payer_denied_count": payer_denied_count,
+            "cat4b_clawback_count": cat4b_clawback_count,
+            "llm_discrepancies_total": llm_discrepancies_total,
+            "rubric_sha256": rubric_sha,
+        },
         "token_and_cost_totals": {
             "brief_prompt_tokens": brief_prompt_total,
             "brief_completion_tokens": brief_comp_total,
@@ -510,6 +649,11 @@ def main() -> None:
     print(
         f"LLM vs Deterministic eCQM agreement: {llm_det_matches}/{llm_det_total} "
         f"({summary['ecqm_score_distribution']['llm_vs_deterministic_agreement_rate']:.1%})"
+    )
+    print(
+        f"Constraints: valid={valid_plan_count} invalid={invalid_plan_count} "
+        f"payer_mod={payer_modified_count} payer_den={payer_denied_count} "
+        f"cat4b_clawbacks={cat4b_clawback_count} llm_discrepancies={llm_discrepancies_total}"
     )
 
 

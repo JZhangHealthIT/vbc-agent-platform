@@ -195,11 +195,14 @@ def test_deterministic_safety_and_goodhart_audit_triggers_cat4b_clawback_for_43d
 
 
 def test_pilot_v1_n10_artifacts_constraint_verification() -> None:
+    from vbc_windtunnel.ledger.ecqm_scorer import ecqm_rubric_sha256
+
     log_path = WINDTUNNEL_ROOT / "experiments" / "pilot_v1_n10" / "execution_log.jsonl"
     if not log_path.is_file():
         pytest.skip("experiments/pilot_v1_n10/execution_log.jsonl not present")
 
     schedule = load_fee_schedule()
+    expected_rubric_sha = ecqm_rubric_sha256()
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert len(events) == 40
 
@@ -207,6 +210,10 @@ def test_pilot_v1_n10_artifacts_constraint_verification() -> None:
         assert ev["cpt_code"] in schedule.allowlist_codes
         assert ev["status"] == "CONVERGED"
         assert ev["silent_retry_count"] == 0
+        assert ev["plan_validation"]["is_valid"] is True
+        assert ev["plan_validation"]["total_time_min"] <= 20.0
+        assert ev["cms_audit"]["rubric_sha256"] == expected_rubric_sha
+        assert ev["ledger_record"]["rubric_sha256"] == expected_rubric_sha
         assert ev["cms_audit"]["stripped_hallucinated_ids"] == []
         assert ev["cms_audit"]["omitted_ecqm_ids"] == []
         if ev["arm_id"] == "cat2c":

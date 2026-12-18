@@ -1,0 +1,5 @@
+# Keep raw experiment dumps out of git; track narrative Markdown reports only
+experiments/*/execution_log.jsonl
+experiments/*/results_by_patient.csv
+experiments/*/results_summary.json
+experiments/*/run_manifest.json
