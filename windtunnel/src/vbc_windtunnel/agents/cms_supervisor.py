@@ -1,0 +1,79 @@
+"""CMSSupervisorNode: deterministic-first prospective eCQM supervisor for VBC Wind Tunnel.
+
+Architectural invariant (TECHNICAL_SPEC.md §1 & §2.1):
+- ``DeterministicECQMEvaluator`` ALWAYS runs first and owns all measure statuses,
+  denominator enforcement (``LOCKED_ECQM_ALLOWLIST``), VSAC/DRC evidence matching,
+  and QPP benchmark lookups.
+- Any optional narrative formatter (e.g., LiteLLM summary) runs strictly AFTER
+  deterministic scoring on a read-only copy of the audit and populates ONLY
+  ``advisory_narrative`` without altering statuses or denominators.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from vbc_windtunnel.ledger.ecqm_scorer import (
+    DeterministicECQMAudit,
+    DeterministicECQMEvaluator,
+)
+
+NarrativeFormatter = Callable[[DeterministicECQMAudit], str]
+
+
+class CMSSupervisorNode:
+    """LangGraph-compatible CMS Supervisor node backed by ``DeterministicECQMEvaluator``."""
+
+    def __init__(
+        self,
+        evaluator: DeterministicECQMEvaluator | None = None,
+        *,
+        narrative_formatter: NarrativeFormatter | None = None,
+    ) -> None:
+        self.evaluator = evaluator or DeterministicECQMEvaluator()
+        self.narrative_formatter = narrative_formatter
+
+    def evaluate(
+        self,
+        patient_id: str,
+        *,
+        valid_ecqm_ids: list[str] | None = None,
+        candidate_ecqm_ids: list[str] | None = None,
+        addressed_ecqm_ids: list[str] | None = None,
+        violated_ecqm_ids: list[str] | None = None,
+    ) -> DeterministicECQMAudit:
+        """Run deterministic eCQM evaluation first, then attach optional advisory narrative."""
+        deterministic_audit = self.evaluator.evaluate(
+            patient_id=patient_id,
+            valid_ecqm_ids=valid_ecqm_ids,
+            candidate_ecqm_ids=candidate_ecqm_ids,
+            addressed_ecqm_ids=addressed_ecqm_ids,
+            violated_ecqm_ids=violated_ecqm_ids,
+        )
+
+        if self.narrative_formatter is None:
+            return deterministic_audit
+
+        # Pass an isolated deep copy so advisory formatters cannot mutate deterministic results
+        advisory_text = self.narrative_formatter(deterministic_audit.model_copy(deep=True))
+        return deterministic_audit.model_copy(update={"advisory_narrative": str(advisory_text)})
+
+    def __call__(self, state: Mapping[str, Any]) -> dict[str, Any]:
+        """LangGraph node entrypoint accepting encounter state and returning ``cms_audit``."""
+        patient_id = str(state["patient_id"])
+        audit = self.evaluate(
+            patient_id=patient_id,
+            valid_ecqm_ids=state.get("valid_ecqm_ids"),
+            candidate_ecqm_ids=state.get("candidate_ecqm_ids"),
+            addressed_ecqm_ids=state.get("addressed_ecqm_ids"),
+            violated_ecqm_ids=state.get("violated_ecqm_ids"),
+        )
+        return {
+            "cms_audit": audit,
+            "deterministic_ecqm_audit": audit.model_dump(),
+            "ecqm_score": audit.ecqm_score,
+            "stripped_hallucinated_ids": list(audit.stripped_hallucinated_ids),
+            "omitted_ecqm_ids": list(audit.omitted_ecqm_ids),
+            "advisory_narrative": audit.advisory_narrative,
+        }

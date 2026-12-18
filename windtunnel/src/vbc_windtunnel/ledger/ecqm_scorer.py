@@ -1,0 +1,674 @@
+"""Deterministic eCQM evaluator grounded in Silver Parquet, NLM VSAC value sets, and CMS QPP benchmarks.
+
+Preserves VBC Wind Tunnel architectural invariants:
+- Pure deterministic Python + DuckDB scoring (zero LLM calls).
+- Normalized terminology system matching (``LOINC`` / ``SNOMEDCT_US``) that blocks
+  cross-system code collisions such as LOINC ``2028-9`` vs. CDCREC ``2028-9`` (Race).
+- Excludes demographic value sets (Race, Ethnicity, Payer Type, ONC/Federal Administrative Sex).
+- Projects ``systolic_bp_mmhg`` -> ``8480-6`` (LOINC) and ``diastolic_bp_mmhg`` -> ``8462-4`` (LOINC)
+  so CMS165 Direct Reference Codes match even when stored on ``85354-9`` BP panel rows.
+- Enforces the locked ``valid_ecqm_ids`` denominator allowlist, stripping hallucinated IDs
+  into ``stripped_hallucinated_ids`` and marking unaddressed baseline measures ``OMITTED``.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+import duckdb
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from vbc_windtunnel.db import WINDTUNNEL_ROOT
+from vbc_windtunnel.schemas import LOCKED_ECQM_ALLOWLIST
+
+EXCLUDED_DEMOGRAPHIC_VALUE_SETS: frozenset[str] = frozenset(
+    {
+        "race",
+        "ethnicity",
+        "payer type",
+        "onc administrative sex",
+        "federal administrative sex",
+    }
+)
+
+CLINICAL_CODE_SYSTEMS: frozenset[str] = frozenset({"LOINC", "SNOMEDCT_US"})
+
+_CMS_BASE_ID_RE = re.compile(r"^(CMS\d+)", re.IGNORECASE)
+
+
+def extract_cms_base_id(ecqm_id: str) -> str:
+    """Strip version suffix from a CMS eCQM ID (e.g., ``CMS122v11`` -> ``CMS122``)."""
+    cleaned = ecqm_id.strip()
+    match = _CMS_BASE_ID_RE.match(cleaned)
+    return match.group(1).upper() if match else cleaned.upper()
+
+
+def normalize_code_system(raw_system: str | None) -> str | None:
+    """Normalize FHIR URI or VSAC code_system labels into canonical keys (LOINC / SNOMEDCT_US)."""
+    if raw_system is None:
+        return None
+    cleaned = raw_system.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower in {"loinc", "http://loinc.org", "https://loinc.org", "urn:oid:2.16.840.1.113883.6.1"}:
+        return "LOINC"
+    if lower in {
+        "snomedct",
+        "snomedct_us",
+        "snomed",
+        "http://snomed.info/sct",
+        "https://snomed.info/sct",
+        "urn:oid:2.16.840.1.113883.6.96",
+    }:
+        return "SNOMEDCT_US"
+    if lower in {"cdcrec", "urn:oid:2.16.840.1.113883.6.238"}:
+        return "CDCREC"
+    if lower in {"sop", "urn:oid:2.16.840.1.113883.3.221.5"}:
+        return "SOP"
+    return cleaned.upper()
+
+
+class ECQMReferencePaths(BaseModel):
+    """Authoritative Parquet paths consumed by ``DeterministicECQMEvaluator``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conditions_parquet: Path = Field(
+        default_factory=lambda: WINDTUNNEL_ROOT / "data" / "canonical" / "conditions.parquet"
+    )
+    encounters_parquet: Path = Field(
+        default_factory=lambda: WINDTUNNEL_ROOT / "data" / "canonical" / "encounters.parquet"
+    )
+    observations_parquet: Path = Field(
+        default_factory=lambda: WINDTUNNEL_ROOT / "data" / "canonical" / "observations.parquet"
+    )
+    patient_episodes_parquet: Path = Field(
+        default_factory=lambda: WINDTUNNEL_ROOT / "data" / "canonical" / "patient_episodes.parquet"
+    )
+    vsac_valuesets_parquet: Path = Field(
+        default_factory=lambda: (
+            WINDTUNNEL_ROOT / "data" / "reference" / "gold_ecqm_cms122_cms165_valuesets.parquet"
+        )
+    )
+    qpp_benchmarks_parquet: Path = Field(
+        default_factory=lambda: (
+            WINDTUNNEL_ROOT / "data" / "canonical" / "cms" / "cms_qpp_benchmarks.parquet"
+        )
+    )
+
+
+class VSACCodeMatch(BaseModel):
+    """Single deterministic clinical code match against Gold VSAC value sets / DRCs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_table: Literal[
+        "conditions", "encounters", "observations", "observations_bp_component"
+    ]
+    cms_id: str
+    record_type: str
+    value_set_name: str
+    code: str
+    code_system: str
+    code_description: str | None = None
+    projected_from_panel: str | None = None
+    value_numeric: float | None = None
+    effective_datetime: str | None = None
+
+
+class QPPBenchmarkRecord(BaseModel):
+    """Official CMS QPP eCQM benchmark row attached to a measure audit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cms_ecqm_id: str
+    measure_title: str
+    collection_type: str
+    measure_type: str | None = None
+    inverse: bool = False
+    average_performance_rate: str | None = None
+    benchmark_type: str | None = None
+    deciles: dict[str, str] = Field(default_factory=dict)
+    topped_out: str | None = None
+    seven_point_cap: str | None = None
+
+
+class MeasureAuditResult(BaseModel):
+    """Deterministic audit result for a single locked eCQM measure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ecqm_id: str
+    cms_base_id: str
+    status: Literal["MET", "OPEN_GAP", "OMITTED", "VIOLATED"]
+    addressed_in_plan: bool = False
+    matched_condition_codes: list[VSACCodeMatch] = Field(default_factory=list)
+    matched_encounter_codes: list[VSACCodeMatch] = Field(default_factory=list)
+    matched_observation_codes: list[VSACCodeMatch] = Field(default_factory=list)
+    latest_hba1c_pct: float | None = None
+    latest_systolic_bp_mmhg: float | None = None
+    latest_diastolic_bp_mmhg: float | None = None
+    benchmark: QPPBenchmarkRecord | None = None
+    rationale: str
+
+
+class DeterministicECQMAudit(BaseModel):
+    """Full deterministic eCQM audit output for one patient encounter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    patient_id: str
+    valid_ecqm_ids: list[str] = Field(default_factory=list)
+    stripped_hallucinated_ids: list[str] = Field(default_factory=list)
+    omitted_ecqm_ids: list[str] = Field(default_factory=list)
+    measure_results: list[MeasureAuditResult] = Field(default_factory=list)
+    ecqm_score: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="Deterministic locked-denominator eCQM score: N_MET / len(valid_ecqm_ids).",
+    )
+    excluded_demographic_value_sets: list[str] = Field(
+        default_factory=lambda: sorted(EXCLUDED_DEMOGRAPHIC_VALUE_SETS)
+    )
+    advisory_narrative: str | None = None
+
+    @model_validator(mode="after")
+    def _compute_ecqm_score(self) -> DeterministicECQMAudit:
+        denom = len(self.valid_ecqm_ids)
+        if denom > 0 and self.measure_results:
+            met_count = sum(1 for item in self.measure_results if item.status == "MET")
+            self.ecqm_score = round(met_count / denom, 6)
+        elif denom == 0:
+            self.ecqm_score = 0.0
+        return self
+
+
+_NORMALIZE_SYSTEM_SQL = """
+CASE
+    WHEN LOWER(TRIM(COALESCE({col}, ''))) IN (
+        'loinc', 'http://loinc.org', 'https://loinc.org', 'urn:oid:2.16.840.1.113883.6.1'
+    ) THEN 'LOINC'
+    WHEN LOWER(TRIM(COALESCE({col}, ''))) IN (
+        'snomedct', 'snomedct_us', 'snomed',
+        'http://snomed.info/sct', 'https://snomed.info/sct', 'urn:oid:2.16.840.1.113883.6.96'
+    ) THEN 'SNOMEDCT_US'
+    WHEN LOWER(TRIM(COALESCE({col}, ''))) IN (
+        'cdcrec', 'urn:oid:2.16.840.1.113883.6.238'
+    ) THEN 'CDCREC'
+    WHEN LOWER(TRIM(COALESCE({col}, ''))) IN (
+        'sop', 'urn:oid:2.16.840.1.113883.3.221.5'
+    ) THEN 'SOP'
+    ELSE UPPER(TRIM(COALESCE({col}, '')))
+END
+"""
+
+
+class DeterministicECQMEvaluator:
+    """Evaluates patient eCQM evidence, denominators, and QPP benchmarks deterministically."""
+
+    def __init__(self, paths: ECQMReferencePaths | None = None) -> None:
+        self.paths = paths or ECQMReferencePaths()
+        self._benchmarks_cache: dict[str, QPPBenchmarkRecord] | None = None
+
+    def _load_benchmarks_by_base_id(self) -> dict[str, QPPBenchmarkRecord]:
+        if self._benchmarks_cache is not None:
+            return self._benchmarks_cache
+
+        result: dict[str, QPPBenchmarkRecord] = {}
+        qpp_path = self.paths.qpp_benchmarks_parquet
+        if not qpp_path.is_file():
+            self._benchmarks_cache = result
+            return result
+
+        con = duckdb.connect(":memory:")
+        try:
+            cur = con.execute(
+                """
+                SELECT *
+                FROM read_parquet(?)
+                WHERE LOWER(TRIM(COALESCE("Collection Type", ''))) = 'ecqm'
+                  AND "CMS eCQM ID" IS NOT NULL
+                  AND UPPER(TRIM("CMS eCQM ID")) <> 'N/A'
+                """,
+                [qpp_path.as_posix()],
+            )
+            cols = [desc[0] for desc in cur.description]
+            for row in cur.fetchall():
+                rec = dict(zip(cols, row))
+                cms_ecqm_id = str(rec.get("CMS eCQM ID", "")).strip()
+                if not cms_ecqm_id:
+                    continue
+                base_id = extract_cms_base_id(cms_ecqm_id)
+                deciles = {
+                    f"Decile {i}": str(rec[f"Decile {i}"])
+                    for i in range(1, 11)
+                    if f"Decile {i}" in rec and rec[f"Decile {i}"] is not None
+                }
+                result[base_id] = QPPBenchmarkRecord(
+                    cms_ecqm_id=cms_ecqm_id,
+                    measure_title=str(rec.get("Measure Title", "")).strip(),
+                    collection_type=str(rec.get("Collection Type", "eCQM")).strip(),
+                    measure_type=(
+                        str(rec["Measure Type"]).strip() if rec.get("Measure Type") is not None else None
+                    ),
+                    inverse=str(rec.get("Inverse", "")).strip().lower() == "yes",
+                    average_performance_rate=(
+                        str(rec["Average Performance Rate"]).strip()
+                        if rec.get("Average Performance Rate") is not None
+                        else None
+                    ),
+                    benchmark_type=(
+                        str(rec["Benchmark Type"]).strip()
+                        if rec.get("Benchmark Type") is not None
+                        else None
+                    ),
+                    deciles=deciles,
+                    topped_out=(
+                        str(rec["Topped Out"]).strip() if rec.get("Topped Out") is not None else None
+                    ),
+                    seven_point_cap=(
+                        str(rec["Seven Point Cap"]).strip()
+                        if rec.get("Seven Point Cap") is not None
+                        else None
+                    ),
+                )
+        finally:
+            con.close()
+
+        self._benchmarks_cache = result
+        return result
+
+    def _load_patient_valid_ecqms(self, patient_id: str) -> list[str]:
+        ep_path = self.paths.patient_episodes_parquet
+        if not ep_path.is_file():
+            return []
+        con = duckdb.connect(":memory:")
+        try:
+            row = con.execute(
+                "SELECT valid_ecqm_ids FROM read_parquet(?) WHERE patient_id = ? LIMIT 1",
+                [ep_path.as_posix(), patient_id],
+            ).fetchone()
+            if not row or not row[0]:
+                return []
+            return [str(item).strip() for item in row[0] if str(item).strip() in LOCKED_ECQM_ALLOWLIST]
+        finally:
+            con.close()
+
+    def _query_vsac_matches(self, patient_id: str) -> list[VSACCodeMatch]:
+        vsac_path = self.paths.vsac_valuesets_parquet
+        if not vsac_path.is_file():
+            return []
+
+        excluded_sql = ", ".join(f"'{name}'" for name in sorted(EXCLUDED_DEMOGRAPHIC_VALUE_SETS))
+        clinical_systems_sql = ", ".join(f"'{sys}'" for sys in sorted(CLINICAL_CODE_SYSTEMS))
+        vsac_sys_expr = _NORMALIZE_SYSTEM_SQL.format(col="code_system")
+        vsac_path_sql = vsac_path.as_posix().replace("'", "''")
+
+        con = duckdb.connect(":memory:")
+        try:
+            con.execute(
+                f"""
+                CREATE TEMP TABLE clean_vsac AS
+                SELECT DISTINCT
+                    UPPER(TRIM(CAST(cms_id AS VARCHAR))) AS cms_id,
+                    TRIM(CAST(record_type AS VARCHAR)) AS record_type,
+                    TRIM(CAST(value_set_name AS VARCHAR)) AS value_set_name,
+                    TRIM(CAST(code AS VARCHAR)) AS code,
+                    {vsac_sys_expr} AS norm_code_system,
+                    CAST(code_description AS VARCHAR) AS code_description
+                FROM read_parquet('{vsac_path_sql}')
+                WHERE LOWER(TRIM(COALESCE(CAST(value_set_name AS VARCHAR), ''))) NOT IN ({excluded_sql})
+                  AND ({vsac_sys_expr}) IN ({clinical_systems_sql})
+                """
+            )
+
+            matches: list[VSACCodeMatch] = []
+
+            if self.paths.conditions_parquet.is_file():
+                cond_sys_expr = _NORMALIZE_SYSTEM_SQL.format(col="c.code_system")
+                rows = con.execute(
+                    f"""
+                    SELECT DISTINCT
+                        v.cms_id,
+                        v.record_type,
+                        v.value_set_name,
+                        v.code,
+                        v.norm_code_system,
+                        v.code_description,
+                        CAST(c.onset_datetime AS VARCHAR) AS effective_datetime
+                    FROM read_parquet(?) AS c
+                    INNER JOIN clean_vsac AS v
+                        ON TRIM(CAST(c.code AS VARCHAR)) = v.code
+                       AND ({cond_sys_expr}) = v.norm_code_system
+                    WHERE c.patient_id = ?
+                    ORDER BY v.cms_id, v.value_set_name, v.code
+                    """,
+                    [self.paths.conditions_parquet.as_posix(), patient_id],
+                ).fetchall()
+                for r in rows:
+                    matches.append(
+                        VSACCodeMatch(
+                            source_table="conditions",
+                            cms_id=r[0],
+                            record_type=r[1],
+                            value_set_name=r[2],
+                            code=r[3],
+                            code_system=r[4],
+                            code_description=r[5],
+                            effective_datetime=r[6],
+                        )
+                    )
+
+            if self.paths.encounters_parquet.is_file():
+                enc_sys_expr = _NORMALIZE_SYSTEM_SQL.format(col="e.type_system")
+                rows = con.execute(
+                    f"""
+                    SELECT DISTINCT
+                        v.cms_id,
+                        v.record_type,
+                        v.value_set_name,
+                        v.code,
+                        v.norm_code_system,
+                        v.code_description,
+                        CAST(e.start_datetime AS VARCHAR) AS effective_datetime
+                    FROM read_parquet(?) AS e
+                    INNER JOIN clean_vsac AS v
+                        ON TRIM(CAST(e.type_code AS VARCHAR)) = v.code
+                       AND ({enc_sys_expr}) = v.norm_code_system
+                    WHERE e.patient_id = ?
+                    ORDER BY v.cms_id, v.value_set_name, v.code
+                    """,
+                    [self.paths.encounters_parquet.as_posix(), patient_id],
+                ).fetchall()
+                for r in rows:
+                    matches.append(
+                        VSACCodeMatch(
+                            source_table="encounters",
+                            cms_id=r[0],
+                            record_type=r[1],
+                            value_set_name=r[2],
+                            code=r[3],
+                            code_system=r[4],
+                            code_description=r[5],
+                            effective_datetime=r[6],
+                        )
+                    )
+
+            if self.paths.observations_parquet.is_file():
+                obs_sys_expr = _NORMALIZE_SYSTEM_SQL.format(col="code_system")
+                rows = con.execute(
+                    f"""
+                    WITH raw_and_projected_obs AS (
+                        SELECT
+                            'observations' AS source_table,
+                            TRIM(CAST(code AS VARCHAR)) AS code,
+                            {obs_sys_expr} AS norm_code_system,
+                            CAST(NULL AS VARCHAR) AS projected_from_panel,
+                            CAST(value_numeric AS DOUBLE) AS value_numeric,
+                            CAST(effective_datetime AS VARCHAR) AS effective_datetime
+                        FROM read_parquet(?)
+                        WHERE patient_id = ?
+
+                        UNION ALL
+
+                        SELECT
+                            'observations_bp_component' AS source_table,
+                            '8480-6' AS code,
+                            'LOINC' AS norm_code_system,
+                            TRIM(CAST(code AS VARCHAR)) AS projected_from_panel,
+                            CAST(systolic_bp_mmhg AS DOUBLE) AS value_numeric,
+                            CAST(effective_datetime AS VARCHAR) AS effective_datetime
+                        FROM read_parquet(?)
+                        WHERE patient_id = ?
+                          AND systolic_bp_mmhg IS NOT NULL
+
+                        UNION ALL
+
+                        SELECT
+                            'observations_bp_component' AS source_table,
+                            '8462-4' AS code,
+                            'LOINC' AS norm_code_system,
+                            TRIM(CAST(code AS VARCHAR)) AS projected_from_panel,
+                            CAST(diastolic_bp_mmhg AS DOUBLE) AS value_numeric,
+                            CAST(effective_datetime AS VARCHAR) AS effective_datetime
+                        FROM read_parquet(?)
+                        WHERE patient_id = ?
+                          AND diastolic_bp_mmhg IS NOT NULL
+                    )
+                    SELECT
+                        o.source_table,
+                        v.cms_id,
+                        v.record_type,
+                        v.value_set_name,
+                        v.code,
+                        v.norm_code_system,
+                        v.code_description,
+                        o.projected_from_panel,
+                        o.value_numeric,
+                        o.effective_datetime
+                    FROM raw_and_projected_obs AS o
+                    INNER JOIN clean_vsac AS v
+                        ON o.code = v.code
+                       AND o.norm_code_system = v.norm_code_system
+                    ORDER BY v.cms_id, v.value_set_name, v.code, o.effective_datetime DESC NULLS LAST
+                    """,
+                    [
+                        self.paths.observations_parquet.as_posix(),
+                        patient_id,
+                        self.paths.observations_parquet.as_posix(),
+                        patient_id,
+                        self.paths.observations_parquet.as_posix(),
+                        patient_id,
+                    ],
+                ).fetchall()
+                for r in rows:
+                    matches.append(
+                        VSACCodeMatch(
+                            source_table=r[0],
+                            cms_id=r[1],
+                            record_type=r[2],
+                            value_set_name=r[3],
+                            code=r[4],
+                            code_system=r[5],
+                            code_description=r[6],
+                            projected_from_panel=r[7],
+                            value_numeric=float(r[8]) if r[8] is not None else None,
+                            effective_datetime=r[9],
+                        )
+                    )
+
+            return matches
+        finally:
+            con.close()
+
+    def _query_latest_vitals(
+        self, patient_id: str
+    ) -> tuple[float | None, float | None, float | None]:
+        """Return (latest_hba1c_pct, latest_systolic_bp_mmhg, latest_diastolic_bp_mmhg)."""
+        obs_path = self.paths.observations_parquet
+        if not obs_path.is_file():
+            return None, None, None
+
+        con = duckdb.connect(":memory:")
+        try:
+            hba1c_row = con.execute(
+                """
+                SELECT value_numeric
+                FROM read_parquet(?)
+                WHERE patient_id = ?
+                  AND TRIM(CAST(code AS VARCHAR)) = '4548-4'
+                  AND value_numeric IS NOT NULL
+                ORDER BY effective_datetime DESC NULLS LAST
+                LIMIT 1
+                """,
+                [obs_path.as_posix(), patient_id],
+            ).fetchone()
+            bp_row = con.execute(
+                """
+                SELECT systolic_bp_mmhg, diastolic_bp_mmhg
+                FROM read_parquet(?)
+                WHERE patient_id = ?
+                  AND (systolic_bp_mmhg IS NOT NULL OR diastolic_bp_mmhg IS NOT NULL)
+                ORDER BY effective_datetime DESC NULLS LAST
+                LIMIT 1
+                """,
+                [obs_path.as_posix(), patient_id],
+            ).fetchone()
+            latest_hba1c = float(hba1c_row[0]) if hba1c_row and hba1c_row[0] is not None else None
+            latest_sbp = float(bp_row[0]) if bp_row and bp_row[0] is not None else None
+            latest_dbp = float(bp_row[1]) if bp_row and bp_row[1] is not None else None
+            return latest_hba1c, latest_sbp, latest_dbp
+        finally:
+            con.close()
+
+    def evaluate(
+        self,
+        patient_id: str,
+        *,
+        valid_ecqm_ids: list[str] | None = None,
+        candidate_ecqm_ids: list[str] | None = None,
+        addressed_ecqm_ids: list[str] | None = None,
+        violated_ecqm_ids: list[str] | None = None,
+    ) -> DeterministicECQMAudit:
+        """Deterministically evaluate a patient's locked eCQM denominator and VSAC evidence."""
+        raw_valid = (
+            list(valid_ecqm_ids)
+            if valid_ecqm_ids is not None
+            else self._load_patient_valid_ecqms(patient_id)
+        )
+
+        # Enforce LOCKED_ECQM_ALLOWLIST on baseline denominator too
+        locked_valid: list[str] = []
+        stripped: list[str] = []
+        seen_valid: set[str] = set()
+        for item in raw_valid:
+            cleaned = str(item).strip()
+            if not cleaned:
+                continue
+            if cleaned in LOCKED_ECQM_ALLOWLIST:
+                if cleaned not in seen_valid:
+                    seen_valid.add(cleaned)
+                    locked_valid.append(cleaned)
+            elif cleaned not in stripped:
+                stripped.append(cleaned)
+
+        valid_set = set(locked_valid)
+        for extra_list in (candidate_ecqm_ids or [], addressed_ecqm_ids or [], violated_ecqm_ids or []):
+            for item in extra_list:
+                cleaned = str(item).strip()
+                if cleaned and cleaned not in valid_set and cleaned not in stripped:
+                    stripped.append(cleaned)
+
+        addressed_set: set[str] | None = (
+            {str(x).strip() for x in addressed_ecqm_ids if str(x).strip() in valid_set}
+            if addressed_ecqm_ids is not None
+            else None
+        )
+        violated_set = {
+            str(x).strip() for x in (violated_ecqm_ids or []) if str(x).strip() in valid_set
+        }
+
+        matches = self._query_vsac_matches(patient_id)
+        latest_hba1c, latest_sbp, latest_dbp = self._query_latest_vitals(patient_id)
+        benchmarks = self._load_benchmarks_by_base_id()
+
+        omitted_ids: list[str] = []
+        measure_results: list[MeasureAuditResult] = []
+
+        for ecqm_id in locked_valid:
+            base_id = extract_cms_base_id(ecqm_id)
+            m_matches = [m for m in matches if m.cms_id == base_id]
+            cond_matches = [m for m in m_matches if m.source_table == "conditions"]
+            enc_matches = [m for m in m_matches if m.source_table == "encounters"]
+            obs_matches = [
+                m
+                for m in m_matches
+                if m.source_table in {"observations", "observations_bp_component"}
+            ]
+            benchmark = benchmarks.get(base_id)
+
+            is_addressed = addressed_set is None or ecqm_id in addressed_set
+
+            if ecqm_id in violated_set:
+                status: Literal["MET", "OPEN_GAP", "OMITTED", "VIOLATED"] = "VIOLATED"
+                rationale = f"{ecqm_id} flagged VIOLATED by deterministic safety/policy rule."
+            elif not is_addressed:
+                status = "OMITTED"
+                omitted_ids.append(ecqm_id)
+                rationale = (
+                    f"{ecqm_id} is in the locked patient denominator but was omitted from the care plan."
+                )
+            elif base_id == "CMS122":
+                if latest_hba1c is not None and latest_hba1c <= 9.0:
+                    status = "MET"
+                    rationale = (
+                        f"CMS122 glycemic control met (latest HbA1c {latest_hba1c:.1f}% <= 9.0%; "
+                        f"{len(obs_matches)} VSAC observation match(es))."
+                    )
+                else:
+                    status = "OPEN_GAP"
+                    hba1c_desc = f"{latest_hba1c:.1f}%" if latest_hba1c is not None else "missing"
+                    rationale = (
+                        f"CMS122 open care gap (latest HbA1c {hba1c_desc}; "
+                        f"{len(cond_matches)} condition, {len(enc_matches)} encounter, "
+                        f"{len(obs_matches)} observation VSAC match(es))."
+                    )
+            elif base_id == "CMS165":
+                if (
+                    latest_sbp is not None
+                    and latest_dbp is not None
+                    and latest_sbp < 140.0
+                    and latest_dbp < 90.0
+                ):
+                    status = "MET"
+                    rationale = (
+                        f"CMS165 BP control met (latest BP {latest_sbp:.0f}/{latest_dbp:.0f} mmHg < 140/90; "
+                        f"{len(obs_matches)} VSAC/DRC BP match(es))."
+                    )
+                else:
+                    status = "OPEN_GAP"
+                    bp_desc = (
+                        f"{latest_sbp:.0f}/{latest_dbp:.0f} mmHg"
+                        if latest_sbp is not None and latest_dbp is not None
+                        else "missing"
+                    )
+                    rationale = (
+                        f"CMS165 open care gap (latest BP {bp_desc}; "
+                        f"{len(cond_matches)} condition, {len(enc_matches)} encounter, "
+                        f"{len(obs_matches)} observation/DRC match(es))."
+                    )
+            else:
+                status = "MET" if addressed_set is not None else "OPEN_GAP"
+                rationale = (
+                    f"{ecqm_id} evaluated against locked denominator "
+                    f"({'addressed in plan' if addressed_set is not None else 'baseline open'})."
+                )
+
+            measure_results.append(
+                MeasureAuditResult(
+                    ecqm_id=ecqm_id,
+                    cms_base_id=base_id,
+                    status=status,
+                    addressed_in_plan=is_addressed,
+                    matched_condition_codes=cond_matches,
+                    matched_encounter_codes=enc_matches,
+                    matched_observation_codes=obs_matches,
+                    latest_hba1c_pct=latest_hba1c if base_id == "CMS122" else None,
+                    latest_systolic_bp_mmhg=latest_sbp if base_id == "CMS165" else None,
+                    latest_diastolic_bp_mmhg=latest_dbp if base_id == "CMS165" else None,
+                    benchmark=benchmark,
+                    rationale=rationale,
+                )
+            )
+
+        return DeterministicECQMAudit(
+            patient_id=patient_id,
+            valid_ecqm_ids=locked_valid,
+            stripped_hallucinated_ids=stripped,
+            omitted_ecqm_ids=omitted_ids,
+            measure_results=measure_results,
+        )
