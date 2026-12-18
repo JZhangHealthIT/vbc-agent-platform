@@ -20,6 +20,8 @@ from typing import Any
 from vbc_windtunnel.ledger.ecqm_scorer import (
     DeterministicECQMAudit,
     DeterministicECQMEvaluator,
+    ecqm_rubric_sha256,
+    reconcile_llm_ecqm_assessments,
 )
 from vbc_windtunnel.ledger.plan_validator import (
     FeeSchedule,
@@ -85,6 +87,11 @@ class CMSSupervisorNode:
             violated_ecqm_ids=state.get("violated_ecqm_ids"),
         )
 
+        # Optional advisory LLM assessment comparison — deterministic rubric always wins
+        llm_assessments = state.get("llm_ecqm_assessments")
+        if llm_assessments is not None:
+            audit = reconcile_llm_ecqm_assessments(audit, llm_assessments)
+
         open_ecqm_gaps = [
             m.ecqm_id for m in audit.measure_results if m.status in {"OPEN_GAP", "OMITTED", "VIOLATED"}
         ]
@@ -93,6 +100,8 @@ class CMSSupervisorNode:
             "cms_audit": audit,
             "deterministic_ecqm_audit": audit.model_dump(),
             "ecqm_score": audit.ecqm_score,
+            "rubric_sha256": audit.rubric_sha256,
+            "llm_discrepancies": [d.model_dump() for d in audit.llm_discrepancies],
             "stripped_hallucinated_ids": list(audit.stripped_hallucinated_ids),
             "omitted_ecqm_ids": list(audit.omitted_ecqm_ids),
             "open_ecqm_gaps": open_ecqm_gaps,

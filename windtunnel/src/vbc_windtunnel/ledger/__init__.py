@@ -2,14 +2,19 @@
 
 from vbc_windtunnel.ledger.ecqm_scorer import (
     EXCLUDED_DEMOGRAPHIC_VALUE_SETS,
+    FROZEN_ECQM_RUBRIC,
     DeterministicECQMAudit,
     DeterministicECQMEvaluator,
     ECQMReferencePaths,
+    FrozenECQMRubric,
+    LLMDiscrepancyRecord,
     MeasureAuditResult,
     QPPBenchmarkRecord,
     VSACCodeMatch,
+    ecqm_rubric_sha256,
     extract_cms_base_id,
     normalize_code_system,
+    reconcile_llm_ecqm_assessments,
 )
 from vbc_windtunnel.ledger.ledger_node import (
     CAT2C_STATUTORY_CAP,
@@ -47,8 +52,11 @@ __all__ = [
     "DeterministicECQMEvaluator",
     "ECQMReferencePaths",
     "EXCLUDED_DEMOGRAPHIC_VALUE_SETS",
+    "FROZEN_ECQM_RUBRIC",
     "FeeSchedule",
     "FeeScheduleItem",
+    "FrozenECQMRubric",
+    "LLMDiscrepancyRecord",
     "LedgerNode",
     "MeasureAuditResult",
     "PlanValidationResult",
@@ -63,9 +71,11 @@ __all__ = [
     "ValidatePlanNode",
     "audit_safety_and_goodhart",
     "clamp_cat2c_multiplier",
+    "ecqm_rubric_sha256",
     "extract_cms_base_id",
     "load_fee_schedule",
     "load_policy_arms",
     "normalize_code_system",
+    "reconcile_llm_ecqm_assessments",
     "validate_provider_plan",
 ]

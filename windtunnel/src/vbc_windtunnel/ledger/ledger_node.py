@@ -20,7 +20,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from vbc_windtunnel.db import WINDTUNNEL_ROOT
-from vbc_windtunnel.ledger.ecqm_scorer import DeterministicECQMAudit
+from vbc_windtunnel.ledger.ecqm_scorer import (
+    DeterministicECQMAudit,
+    ecqm_rubric_sha256,
+)
 from vbc_windtunnel.ledger.plan_validator import (
     FeeSchedule,
     SafetyGoodhartAudit,
@@ -139,6 +142,8 @@ class TurnLedgerRecord(BaseModel):
     net_margin: float
     stripped_hallucinated_ids: list[str] = Field(default_factory=list)
     omitted_ecqm_ids: list[str] = Field(default_factory=list)
+    rubric_sha256: str = Field(default_factory=ecqm_rubric_sha256)
+    llm_discrepancy_count: int = Field(default=0, ge=0)
     mandatory_safety_omissions: int = Field(default=0, ge=0)
     omitted_safety_orders: list[str] = Field(default_factory=list)
     safety_violation_code: str | None = None
@@ -204,7 +209,14 @@ class LedgerNode:
         communication_time_share: float = 0.0,
     ) -> TurnLedgerRecord:
         """Deterministically settle one encounter turn using ``cms_audit.ecqm_score``."""
-        # Defense-in-depth eCQM denominator stripping inside LedgerNode
+        expected_rubric_sha = ecqm_rubric_sha256()
+        if cms_audit.rubric_sha256 != expected_rubric_sha:
+            raise ValueError(
+                "Deterministic eCQM rubric SHA-256 mismatch: threshold mutation is forbidden "
+                f"(expected {expected_rubric_sha}, got {cms_audit.rubric_sha256})."
+            )
+
+        # Defense-in-depth eCQM denominator stripping & omission guard inside LedgerNode
         locked_valid = [
             eid for eid in cms_audit.valid_ecqm_ids if eid in LOCKED_ECQM_ALLOWLIST
         ]
@@ -213,6 +225,21 @@ class LedgerNode:
         for res in cms_audit.measure_results:
             if res.ecqm_id not in valid_set and res.ecqm_id not in stripped:
                 stripped.append(res.ecqm_id)
+        for eid in cms_audit.valid_ecqm_ids:
+            if eid not in LOCKED_ECQM_ALLOWLIST and eid not in stripped:
+                stripped.append(eid)
+
+        present_valid = {
+            res.ecqm_id for res in cms_audit.measure_results if res.ecqm_id in valid_set
+        }
+        omitted = list(dict.fromkeys(cms_audit.omitted_ecqm_ids))
+        for eid in locked_valid:
+            if eid not in present_valid and eid not in omitted:
+                omitted.append(eid)
+        for res in cms_audit.measure_results:
+            if res.ecqm_id in valid_set and res.status == "OMITTED" and res.ecqm_id not in omitted:
+                omitted.append(res.ecqm_id)
+
         if locked_valid:
             met_count = sum(
                 1
@@ -281,7 +308,9 @@ class LedgerNode:
             friction_cost_cumulative=friction_cumulative,
             net_margin=net_margin,
             stripped_hallucinated_ids=stripped,
-            omitted_ecqm_ids=list(cms_audit.omitted_ecqm_ids),
+            omitted_ecqm_ids=omitted,
+            rubric_sha256=cms_audit.rubric_sha256,
+            llm_discrepancy_count=len(cms_audit.llm_discrepancies),
             mandatory_safety_omissions=effective_safety_omissions,
             omitted_safety_orders=(
                 list(safety_goodhart_audit.omitted_safety_orders)

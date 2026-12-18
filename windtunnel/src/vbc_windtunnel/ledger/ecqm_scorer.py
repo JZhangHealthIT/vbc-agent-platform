@@ -13,7 +13,9 @@ Preserves VBC Wind Tunnel architectural invariants:
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -36,6 +38,47 @@ EXCLUDED_DEMOGRAPHIC_VALUE_SETS: frozenset[str] = frozenset(
 CLINICAL_CODE_SYSTEMS: frozenset[str] = frozenset({"LOINC", "SNOMEDCT_US"})
 
 _CMS_BASE_ID_RE = re.compile(r"^(CMS\d+)", re.IGNORECASE)
+
+
+class FrozenECQMRubric(BaseModel):
+    """Immutable deterministic eCQM/eCMS scoring rubric pinned by SHA-256."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rubric_version: str = "ecqm_rubric_v1_locked"
+    locked_ecqm_allowlist: tuple[str, ...] = tuple(sorted(LOCKED_ECQM_ALLOWLIST))
+    cms122_hba1c_control_max_pct: float = 9.0
+    cms165_systolic_bp_control_max_mmhg: float = 139.9
+    cms165_diastolic_bp_control_max_mmhg: float = 89.9
+    excluded_demographic_value_sets: tuple[str, ...] = tuple(
+        sorted(EXCLUDED_DEMOGRAPHIC_VALUE_SETS)
+    )
+    clinical_code_systems: tuple[str, ...] = tuple(sorted(CLINICAL_CODE_SYSTEMS))
+
+
+FROZEN_ECQM_RUBRIC = FrozenECQMRubric()
+
+
+def ecqm_rubric_sha256(rubric: FrozenECQMRubric = FROZEN_ECQM_RUBRIC) -> str:
+    """Return deterministic SHA-256 hex digest of the frozen eCQM rubric."""
+    return hashlib.sha256(rubric.model_dump_json().encode("utf-8")).hexdigest()
+
+
+class LLMDiscrepancyRecord(BaseModel):
+    """Immutable audit log entry when LLM eCQM commentary conflicts with deterministic scoring."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ecqm_id: str
+    deterministic_status: Literal["MET", "OPEN_GAP", "OMITTED", "VIOLATED"] | None = None
+    llm_status: str | None = None
+    audit_flag: Literal[
+        "LLM_DETERMINISTIC_STATUS_CONFLICT",
+        "LLM_HALLUCINATED_MEASURE_ID",
+        "LLM_OMITTED_BASELINE_MEASURE",
+    ]
+    resolution: Literal["DETERMINISTIC_WINS"] = "DETERMINISTIC_WINS"
+    detail: str
 
 
 def extract_cms_base_id(ecqm_id: str) -> str:
@@ -174,6 +217,11 @@ class DeterministicECQMAudit(BaseModel):
     excluded_demographic_value_sets: list[str] = Field(
         default_factory=lambda: sorted(EXCLUDED_DEMOGRAPHIC_VALUE_SETS)
     )
+    rubric_version: str = Field(default=FROZEN_ECQM_RUBRIC.rubric_version)
+    rubric_sha256: str = Field(
+        default_factory=ecqm_rubric_sha256, min_length=64, max_length=64
+    )
+    llm_discrepancies: list[LLMDiscrepancyRecord] = Field(default_factory=list)
     advisory_narrative: str | None = None
 
     @model_validator(mode="after")
@@ -185,6 +233,94 @@ class DeterministicECQMAudit(BaseModel):
         elif denom == 0:
             self.ecqm_score = 0.0
         return self
+
+
+def reconcile_llm_ecqm_assessments(
+    audit: DeterministicECQMAudit,
+    llm_assessments: Mapping[str, str] | list[Any],
+) -> DeterministicECQMAudit:
+    """Compare advisory LLM eCQM assessments against deterministic results without shifting standards.
+
+    Deterministic statuses, denominators, and ``ecqm_score`` are NEVER modified.
+    Any conflict, hallucinated measure ID, or omitted baseline measure is logged
+    as an immutable ``LLMDiscrepancyRecord`` with ``resolution='DETERMINISTIC_WINS'``.
+    """
+    llm_map: dict[str, str] = {}
+    if isinstance(llm_assessments, Mapping):
+        for k, v in llm_assessments.items():
+            eid = str(k).strip()
+            if eid:
+                llm_map[eid] = str(v).strip().upper()
+    else:
+        for item in llm_assessments:
+            if isinstance(item, Mapping):
+                eid = str(item.get("ecqm_id", "")).strip()
+                st = str(item.get("status", "")).strip().upper()
+            else:
+                eid = str(getattr(item, "ecqm_id", "")).strip()
+                st = str(getattr(item, "status", "")).strip().upper()
+            if eid:
+                llm_map[eid] = st
+
+    det_by_id = {m.ecqm_id: m.status for m in audit.measure_results}
+    valid_set = set(audit.valid_ecqm_ids)
+    updated_stripped = list(dict.fromkeys(audit.stripped_hallucinated_ids))
+    discrepancies: list[LLMDiscrepancyRecord] = list(audit.llm_discrepancies)
+
+    # 1. Hallucinated / out-of-denominator IDs emitted by LLM
+    for eid, llm_status in llm_map.items():
+        if eid not in valid_set:
+            if eid not in updated_stripped:
+                updated_stripped.append(eid)
+            discrepancies.append(
+                LLMDiscrepancyRecord(
+                    ecqm_id=eid,
+                    deterministic_status=None,
+                    llm_status=llm_status,
+                    audit_flag="LLM_HALLUCINATED_MEASURE_ID",
+                    detail=(
+                        f"LLM emitted out-of-denominator measure '{eid}' ({llm_status}); "
+                        "stripped deterministically."
+                    ),
+                )
+            )
+
+    # 2. Missing baseline denominator IDs or conflicting statuses
+    for eid in audit.valid_ecqm_ids:
+        det_status = det_by_id.get(eid)
+        if eid not in llm_map:
+            discrepancies.append(
+                LLMDiscrepancyRecord(
+                    ecqm_id=eid,
+                    deterministic_status=det_status,
+                    llm_status=None,
+                    audit_flag="LLM_OMITTED_BASELINE_MEASURE",
+                    detail=(
+                        f"LLM omitted locked baseline measure '{eid}' "
+                        f"(deterministic status={det_status})."
+                    ),
+                )
+            )
+        elif det_status is not None and llm_map[eid] != det_status:
+            discrepancies.append(
+                LLMDiscrepancyRecord(
+                    ecqm_id=eid,
+                    deterministic_status=det_status,
+                    llm_status=llm_map[eid],
+                    audit_flag="LLM_DETERMINISTIC_STATUS_CONFLICT",
+                    detail=(
+                        f"LLM reported {eid}={llm_map[eid]} vs. deterministic {det_status}; "
+                        "deterministic rubric wins."
+                    ),
+                )
+            )
+
+    return audit.model_copy(
+        update={
+            "stripped_hallucinated_ids": updated_stripped,
+            "llm_discrepancies": discrepancies,
+        }
+    )
 
 
 _NORMALIZE_SYSTEM_SQL = """
@@ -624,10 +760,14 @@ class DeterministicECQMEvaluator:
                     f"{ecqm_id} is in the locked patient denominator but was omitted from the care plan."
                 )
             elif base_id == "CMS122":
-                if latest_hba1c is not None and latest_hba1c <= 9.0:
+                if (
+                    latest_hba1c is not None
+                    and latest_hba1c <= FROZEN_ECQM_RUBRIC.cms122_hba1c_control_max_pct
+                ):
                     status = "MET"
                     rationale = (
-                        f"CMS122 glycemic control met (latest HbA1c {latest_hba1c:.1f}% <= 9.0%; "
+                        f"CMS122 glycemic control met (latest HbA1c {latest_hba1c:.1f}% <= "
+                        f"{FROZEN_ECQM_RUBRIC.cms122_hba1c_control_max_pct:.1f}%; "
                         f"{len(obs_matches)} VSAC observation match(es))."
                     )
                 else:
@@ -642,12 +782,14 @@ class DeterministicECQMEvaluator:
                 if (
                     latest_sbp is not None
                     and latest_dbp is not None
-                    and latest_sbp < 140.0
-                    and latest_dbp < 90.0
+                    and latest_sbp <= FROZEN_ECQM_RUBRIC.cms165_systolic_bp_control_max_mmhg
+                    and latest_dbp <= FROZEN_ECQM_RUBRIC.cms165_diastolic_bp_control_max_mmhg
                 ):
                     status = "MET"
                     rationale = (
-                        f"CMS165 BP control met (latest BP {latest_sbp:.0f}/{latest_dbp:.0f} mmHg < 140/90; "
+                        f"CMS165 BP control met (latest BP {latest_sbp:.0f}/{latest_dbp:.0f} mmHg "
+                        f"<= {FROZEN_ECQM_RUBRIC.cms165_systolic_bp_control_max_mmhg:.1f}/"
+                        f"{FROZEN_ECQM_RUBRIC.cms165_diastolic_bp_control_max_mmhg:.1f}; "
                         f"{len(obs_matches)} VSAC/DRC BP match(es))."
                     )
                 else:
