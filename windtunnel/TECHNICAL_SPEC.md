@@ -408,3 +408,39 @@ Before promoting any code or committing an experiment to `windtunnel/experiments
 2. Cohort sampling determinism test verifies byte-identical Gold `cohort.parquet` and `cohort_manifest.json` across repeated runs with the same seed.
 3. Ledger & guardrail tests verify: 20-minute cap + 2-retry `INVALID_PLAN` enforcement, closed CPT allowlist rejection, locked eCQM denominator stripping, cumulative PA friction (`0.5 * c_admin` on `MODIFIED`), and Cat 2C `[-0.09, +0.09]` clamping.
 4. Official runs verify all four artifact files exist and `run_manifest.json` records a clean `git_commit_sha` and complete input SHA-256 hashes.
+
+---
+
+## 10. Frontend Viewer & Interactive Demo Roadmap
+
+To make simulation mechanics transparent to research collaborators, journal reviewers, and healthcare/AI peers without incurring ongoing inference costs, the frontend follows a **two-stage architecture** built directly on top of the Section 8 run artifacts.
+
+### 10.1 Stage 1: Offline "Simulation Replay Viewer" (Zero Runtime LLM Cost)
+
+Rather than invoking live LLMs on every page visit, the Stage 1 viewer replays frozen simulation artifacts (`execution_log.jsonl`, `results_by_patient.csv`, `results_summary.json`, and `run_manifest.json`) stored under `windtunnel/experiments/<run_id>/` (or exported to Parquet as `run_traces.parquet`).
+
+| Implementation Option | Stack | Best Use Case |
+| :--- | :--- | :--- |
+| **Rapid Research Prototype (1–2 days)** | **Streamlit** + **DuckDB / Parquet** | Fast local and collaborator exploration reading `experiments/` and `data/` Parquet tables directly in Python. |
+| **Public Static Showcase (Zero Backend)** | **Next.js / React** + **DuckDB-Wasm** (or pre-exported `pilot_v1_n10` JSON bundles) | Free, zero-server public hosting on GitHub Pages or Vercel for paper companions and peer review. |
+
+**Core Viewer Panels:**
+1. **Cohort & Regime Toggle:** Select any patient in `pilot_v1_n10` (or scaled cohorts) and compare **FFS (`Cat 1`) vs. VBC (`Cat 2C`, `Cat 4B`, `Cat 4N`)** side-by-side.
+2. **Turn-by-Turn Swimlane / State Machine View:** Step through each LangGraph node in sequence—**Provider** clinical plan → **ValidatePlan** 20-minute cap check → **Payer Auditor** CPT/MPFS pricing and PA denial rationale → **CMS Supervisor** `CMS122`/`CMS165` audit → **Ledger** settlement.
+3. **Provenance Drawer:** Click any dollar figure, denial code, or quality flag to inspect the exact underlying reference record (`PPRRVU2026_Oct_QPP.csv` RVU math, 2026 QPP decile cutoff, or NLM VSAC value set OID).
+4. **Macro Comparison Charts:** Cohort-level spend, net margin vs. knapsack rational ceiling, PA denial rate vs. **CMS CERT** benchmark, and eCQM pass rates across policy arms.
+
+---
+
+### 10.2 Stage 2: Live Interactive "Wind Tunnel" Demo (Optional Extension)
+
+Once the offline replay viewer is validated, an optional live mode allows stakeholders to adjust policy levers in real time (e.g., VBC quality bonus `alpha`, capitation budget `B_cap`, Payer PA rules, or LiteLLM model swaps) and watch the three agents negotiate live:
+
+- **Backend Streaming Layer:** Wrap the LangGraph `StateGraph` in a **FastAPI** endpoint emitting **AG-UI (Agent-User Interaction Protocol)** Server-Sent Events (`RunStarted`, `ToolCall`, `StateDelta`).
+- **Frontend Client:** Connect a **React / Next.js** interface (via `@ag-ui/client` or CopilotKit) to render live shared state panels, real-time financial/quality updates, and optional human-in-the-loop pause/approval controls.
+
+---
+
+### 10.3 Trace Contract Readiness
+
+Both Stage 1 and Stage 2 consume the same structured turn-level trace emitted by `LedgerNode` into `execution_log.jsonl`. Enforcing a single Pydantic v2 `SimulationEvent` schema (`run_id`, `patient_id`, `arm_id`, `turn`, `agent`, `tool_calls`, `structured_output`, `mpfs_cost_usd`, `token_usage`, `timestamp_utc`) ensures one backend output powers `pytest` verification, manuscript analytics, and the frontend viewer without refactoring the simulation engine.
