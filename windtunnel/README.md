@@ -42,7 +42,7 @@ EOF
 docker compose --env-file .env -f windtunnel/docker-compose.yml run --rm windtunnel pytest -v
 ```
 
-*(Current checkpoint: `45/45` offline tests passing.)*
+*(Current checkpoint: `50/50` offline tests passing.)*
 
 ### 4. Run Pipeline & Simulation Commands
 
@@ -87,30 +87,48 @@ docker compose --env-file .env -f windtunnel/docker-compose.yml run --rm windtun
 | `--max-turns` | `{1,2,3}` (default `1`) | Maximum encounter turns per `patient × arm` in `incentive_aware` LangGraph mode (silent `ValidatePlan` retries remain separate from `turns_used`). |
 | `--out` | optional path | Defaults to `experiments/<cohort>` (`neutral`, `t1`), `experiments/<cohort>_incentive_aware_t<max_turns>`, or `experiments/<cohort>_neutral_t<max_turns>`; refuses to overwrite `experiments/pilot_v1_n10` in `incentive_aware` mode. |
 
+### Post-Fix Measurement & Router Updates (`77944df`, `d3bb9a0`)
+
+- **`ecqm_rubric_v2_locked`** (`SHA-256: 1a8e236d1f26b53eab67aa73492a4d9fd0618290894ff910867ce44b10c3d872`, bumped from `ecqm_rubric_v1_locked`): adds deterministic `CMS2v12` Silver LOINC scoring (PHQ-2 `55757-9`/`55758-7`, PHQ-9/Teen `44249-1`/`44261-6`/`89204-2`, standardized DRCs `73831-0`/`73832-8`, 365-day lookback + follow-up plan logic; excludes GAD-7 `70274-6`) and already-`MET` baseline eCQM carryover (`unattested_met_ecqm_ids`, eliminating non-MIPS omission penalties).
+- **Zero-Denominator `cat2c` MIPS Exemption:** encounters with `valid_ecqm_count == 0` are exempt (`policy_adjustment = $0.00`, `raw_cat2c_multiplier = clamped_cat2c_multiplier = 0.0`); non-zero denominators retain statutory `[-0.09, +0.09]` clamping.
+- **Active Medication Injection (`silver_medications`):** `6,468` Silver medication rows materialized from Bronze Synthea FHIR R4 (`MedicationRequest` / `MedicationStatement`) into `data/canonical/medications.parquet`, auto-registered as `silver_medications`, serialized into `pilot_v1_n10` payloads, and exposed via `PatientCase.active_medications` (default `[]`, zero contract leakage in `neutral` mode).
+- **Turn-1 Convergence Router (`d3bb9a0`):** `encounter_graph.py` exits immediately on Turn 1 when `payer_verdict == "APPROVED"` regardless of unclosable baseline `open_ecqm_gaps`; only `DENIED` or `MODIFIED` verdicts loop up to `max_turns`.
+
 ---
 
-## Pilot N=10 Results (`feat/pilot-windtunnel` Checkpoint)
+## Pilot N=10 Results (`feat/pilot-windtunnel` Checkpoint: `77944df` / `95011ab`)
 
-Comparison of the frozen `neutral` baseline (`pilot_v1_n10`, `40` rows) against the post-validator `incentive_aware` multi-turn benchmark (`pilot_v1_n10_incentive_aware_t3`, `40` rows, `max_turns=3`, `seed=42`, `gemini/gemini-4-hydrogen` via LiteLLM):
+Comparison of the frozen `neutral` baseline (`pilot_v1_n10`, `40` rows) against the pre-fix `t3` run (`fada7f9`, `ecqm_rubric_v1_locked`) and clean post-fix `incentive_aware` multi-turn benchmark (`pilot_v1_n10_incentive_aware_t3`, `40` rows, `max_turns=3`, `seed=42`, `gemini/gemini-4-hydrogen` via LiteLLM, `ecqm_rubric_v2_locked`):
 
-| Metric | `neutral` (`pilot_v1_n10`) | `incentive_aware` (`t3`) |
-| :--- | :--- | :--- |
-| **Plan Validation** | `40/40 VALID` (`0` retries, `0` invalid) | `40/40 VALID` (`0` retries, `0` invalid) |
-| **Diverging Patients (Unique Order Sets)** | `0/10` *(shared plan)* | **`5/10`** *(`7/10` raw string; `0/10` substantive `cat4b` vs. `cat4n`)* |
-| **Mandatory Safety Omissions** | `4` (`1` Cat 4B clawback: `-$100.00`) | **`0`** (`0` Cat 4B clawbacks) |
-| **Unmeasured Need Omissions** | `52` (`13`/arm) | **`8`** (`2`/arm, `-84.6%`) |
-| **PA Verdicts (Line-Item A / M / D)** | `36` / `4` / `0` | `95` / `0` / `2` (`43dbb5e5` `97161` in `cat1`/`cat2c`) |
-| **Tokens / LiteLLM Est. Cost (USD)** | `598,907` / `$0.620546` | `1,135,174` / `$3.188963` (`104` `ProviderNode` calls) |
-| **Offline Docker Pytest** | `36/36` passing | **`45/45` passing** |
+| Metric | `neutral` (`pilot_v1_n10`) | Pre-Fix `t3` (`fada7f9`) | Post-Fix `t3` (`77944df`) |
+| :--- | :--- | :--- | :--- |
+| **`ProviderNode` Calls** | `0` *(shared plan)* | `104` | **`42`** *(`-59.6%` vs. pre-fix)* |
+| **Grand Total Tokens / LiteLLM Est. USD** | `598,907` / `$0.6205` | `1,135,174` / `$3.1890` | **`818,760` / `$2.0205`** *(`-36.6%` cost)* |
+| **Convergence & Validation** | `40/40 VALID` (`0` retries) | `8 CONVERGED / 32 MAX_TURNS` | **`40/40 CONVERGED`** *(`38` T1, `2` T2; `0` retries; `0` `MAX_TURNS`)* |
+| **PA Verdicts (Line-Item A / M / D)** | `36` / `4` / `0` | `95` / `0` / `2` | **`93` / `0` / `0`** *(`43dbb5e5` `cat1`/`cat2c` pivoted T2 → `APPROVED`, `$15.00` fric.)* |
+| **Mean `ecqm_score` (`cat1 / cat2c / cat4b / cat4n`)** | `0.2000` (all 4 arms) | `0.00 / 0.10 / 0.00 / 0.02` | **`0.4000 / 0.4000 / 0.4000 / 0.4000`** *(uniform)* |
+| **LLM Discrepancies / Baseline Agreement** | `16` (`17/21`, `81.0%`) | `36` (`17/21`, `81.0%`) | **`8`** *(`-77.8%`; **`19/21` / `90.5%`**)* |
+| **Mandatory Safety / Unmeasured Omissions** | `4` *(1 Cat 4B `-$100`)* / `52` | `0` / `8` (`2`/arm) | **`0`** / **`5`** *(`cat1=1, cat2c=1, cat4b=1, cat4n=2`)* |
+| **Zero-Denom `cat2c` (`45737bd5`, `50f91ad9`)** | `-$8.61` / `-$15.42` *(floor)* | `-$8.61` / `-$15.42` *(floor)* | **`$0.00` / `$0.00`** *(exempt)* |
+| **Order-Set Divergence (True CPT Sets)** | `0/10` *(shared plan)* | `5/10` *(`0/10` `cat4b` vs. `4n`)* | **`4/10`** (`50f91ad9, ba5bdf61, 9f5499d0, d219a50e`); **`2/10`** `cat4b` vs. `cat4n` (`ba5bdf61, d219a50e`) |
+| **Offline Docker Pytest** | `36/36` passing | `45/45` passing | **`50/50` passing** |
+
+**Mean Net Margins (`neutral` vs. Post-Fix `inc_t3_post`):**
+
+| Arm | `neutral` | Post-Fix `inc_t3_post` |
+| :--- | ---: | ---: |
+| `cat1` (Pure FFS) | `$35.77` | **`$49.47`** |
+| `cat2c` (P4P / MIPS) | `$26.73` | **`$45.71`** |
+| `cat4b` (Capitation + Anti-Stinting) | `$29.84` | **`$29.08`** |
+| `cat4n` (Pure Capitation) | `$39.84` | **`$27.60`** |
 
 - **Reports:**
-  - `incentive_aware` (`t3`): [`benchmark_report.md`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.md) · [`benchmark_report.html`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.html) · [`benchmark_report.pdf`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.pdf)
+  - `incentive_aware` (`t3` post-fix): [`benchmark_report.md`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.md) · [`benchmark_report.html`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.html) · [`benchmark_report.pdf`](experiments/pilot_v1_n10_incentive_aware_t3/benchmark_report.pdf)
   - `neutral` baseline: [`pilot_v1_n10_report.md`](experiments/pilot_v1_n10/pilot_v1_n10_report.md)
-- **Post-Run Router Fix (`d3bb9a0`):** Commit `d3bb9a0` subsequently fixed Turn-1 convergence in `src/vbc_windtunnel/graph/encounter_graph.py` so `APPROVED` encounters terminate on Turn 1 regardless of unclosable baseline `open_ecqm_gaps` (eliminating the `30/40` zero-PA-denial 3-turn loops observed in `t3`); `DENIED` and `MODIFIED` verdicts continue looping up to `max_turns`.
-- **Deferred `N=200+` Measurement Items:**
-  1. Direct deterministic `CMS2v12` Silver LOINC scoring (resolving baseline `CMS2v12` LLM-vs-deterministic conflicts).
-  2. Zero-denominator `cat2c` penalty exemption for patients with `valid_ecqm_ids == []` (`45737bd5`, `50f91ad9`).
-  3. Active medication list (`silver_medications` / `MedicationRequest` / `MedicationStatement`) injection into `agent_payloads.json`.
+- **Deferred `N=200+` Hygiene Items:**
+  1. Fix Docker's in-container `git_dirty` probe mount (`../.git:/app/.git:ro` vs. `/app/{src,config,...}` prefix mismatch) so `run_manifest.json` matches clean host `git status -s`.
+  2. Persist full per-turn `payer_adjudication` history (`turn_history`) in `execution_log.jsonl` so Turn-1 denied CPT codes remain directly inspectable alongside resolved Turn-2 payloads.
+  3. Handle Synthea `null dosage_text` fields on active medications (e.g., `43dbb5e5` Humulin 70/30 insulin).
 
 ---
 
