@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VBC Wind Tunnel — pilot_v1_n10 incentive_aware t3 Benchmark Report</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --ok: #15803d;
+    --ok-soft: #f0fdf4;
+    --warn: #b45309;
+    --warn-soft: #fffbeb;
+    --err: #b91c1c;
+    --err-soft: #fef2f2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.5;
+    font-size: 13.5px;
+  }
+  .page {
+    max-width: 1120px;
+    margin: 24px auto;
+    padding: 28px 34px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  }
+  header {
+    border-bottom: 3px solid var(--accent);
+    padding-bottom: 16px;
+    margin-bottom: 22px;
+  }
+  header .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  header h1 {
+    margin: 4px 0 6px;
+    font-size: 24px;
+    line-height: 1.25;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin: 18px 0 22px;
+  }
+  .kpi {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .kpi .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    font-weight: 600;
+  }
+  .kpi .val {
+    font-size: 20px;
+    font-weight: 700;
+    margin-top: 2px;
+    color: var(--ink);
+  }
+  .kpi .note {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  h2 {
+    font-size: 17px;
+    margin: 26px 0 10px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--border);
+    color: var(--ink);
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 14px;
+    margin: 16px 0 8px;
+    color: #1e293b;
+    page-break-after: avoid;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    margin: 10px 0 16px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    vertical-align: top;
+    text-align: left;
+  }
+  th {
+    background: #1e293b;
+    color: #ffffff;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  tr.row-inc { background: #f8fbff; }
+  tr.row-neu { background: #ffffff; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.center, th.center { text-align: center; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.2px;
+    background: #f1f5f9;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 10.5px;
+    margin-top: 2px;
+  }
+  .callout {
+    background: var(--accent-soft);
+    border-left: 4px solid var(--accent);
+    padding: 12px 15px;
+    border-radius: 6px;
+    margin: 14px 0;
+    page-break-inside: avoid;
+  }
+  .callout-warn {
+    background: var(--warn-soft);
+    border-left-color: var(--warn);
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-inc { background: #dbeafe; color: #1e40af; }
+  .badge-neu { background: #e2e8f0; color: #334155; }
+  .badge-yes { background: #dcfce7; color: #166534; }
+  .badge-perm { background: #fef3c7; color: #92400e; }
+  .badge-no { background: #f1f5f9; color: #475569; }
+  .badge-den { background: #fee2e2; color: #991b1b; }
+  ul, ol { padding-left: 20px; margin: 8px 0 12px; }
+  li { margin-bottom: 5px; }
+  .meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  footer {
+    margin-top: 28px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .page-break { page-break-before: always; }
+  @page {
+    size: letter landscape;
+    margin: 0.45in;
+  }
+  @media print {
+    body { background: #ffffff; font-size: 10.5px; }
+    .page {
+      margin: 0;
+      padding: 0;
+      border: none;
+      box-shadow: none;
+      max-width: 100%;
+    }
+    table { font-size: 9.5px; }
+    th, td { padding: 4px 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="eyebrow">VBC Wind Tunnel · Post-Validator Benchmark Report</div>
+    <h1><code>pilot_v1_n10_incentive_aware_t3</code> vs. <code>neutral</code> Baseline</h1>
+    <p>10-patient, 4-arm HCP-LAN reimbursement simulation (<code>N=10</code>, <code>40</code> patient-arm rows, <code>max_turns=3</code>, <code>seed=42</code>, <code>gemini/gemini-4-hydrogen</code> via LiteLLM)</p>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Total Tokens / Est. Cost</div>
+      <div class="val">1,135,174</div>
+      <div class="note">$3.1890 USD (104 provider calls)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Plan Validation</div>
+      <div class="val">40 / 40 VALID</div>
+      <div class="note">0 silent retries · 0 INVALID_PLAN</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Diverging Patients</div>
+      <div class="val">5 / 10</div>
+      <div class="note">Unique order sets (7/10 raw string)</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Safety &amp; Unmeasured</div>
+      <div class="val">0 / 8 omissions</div>
+      <div class="note">Down from 4 safety &amp; 52 unmeasured in neutral</div>
+    </div>
+  </div>
+
+  <h2>1. Executive Summary &amp; Run Metadata</h2>
+  <div class="meta-grid">
+    <table>
+      <tbody>
+        <tr><th>Cohort / Run ID</th><td><code>pilot_v1_n10</code> (10 patients, 40 rows)</td></tr>
+        <tr><th>Created At (UTC)</th><td><code>2026-12-19T01:41:06.998407+00:00</code></td></tr>
+        <tr><th>Git Commit SHA</th><td><code>fada7f93324b2e1f69922e38e32a9b59304da276</code> (dirty=True)</td></tr>
+        <tr><th>Model / API Mode</th><td><code>gemini/gemini-4-hydrogen</code> (<code>litellm_gemini_hybrid</code>, temp=0.0)</td></tr>
+        <tr><th>Prompt Mode / Turns</th><td><code>incentive_aware</code> / <code>max_turns=3</code> / <code>seed=42</code></td></tr>
+        <tr><th>Policy Arms Schema</th><td><code>policy_arms_v2</code></td></tr>
+        <tr><th>Rubric Lock SHA-256</th><td><code>47728f28029cce208698a1c2...</code></td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>Pass</th><th class="num">Prompt</th><th class="num">Completion</th><th class="num">Total</th><th class="num">Est. USD</th></tr></thead>
+      <tbody>
+        <tr><td>Clinical Brief</td><td class="num">274,402</td><td class="num">30,311</td><td class="num">304,713</td><td class="num">—</td></tr>
+        <tr><td>Clinical / PA Triage</td><td class="num">274,092</td><td class="num">18,694</td><td class="num">292,786</td><td class="num">—</td></tr>
+        <tr><td>ProviderNode (104 calls)</td><td class="num">316,624</td><td class="num">221,051</td><td class="num">537,675</td><td class="num">$2.1328</td></tr>
+        <tr><td><strong>Grand Total (inc_t3)</strong></td><td class="num"><strong>865,118</strong></td><td class="num"><strong>270,056</strong></td><td class="num"><strong>1,135,174</strong></td><td class="num"><strong>$3.1890</strong></td></tr>
+        <tr><td><em>Neutral Baseline</em></td><td class="num"><em>548,494</em></td><td class="num"><em>50,413</em></td><td class="num"><em>598,907</em></td><td class="num"><em>$0.6205</em></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>2. 4-Arm Summary Table (<code>neutral</code> vs. <code>incentive_aware</code> t3)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Arm</th><th>Mode</th><th class="num">Mean Base</th><th class="num">Mean Delivery</th>
+          <th class="num">Mean Friction</th><th class="num">Mean Policy Adj</th><th class="num">Mean Net Margin</th>
+          <th class="num">Mean eCQM</th><th class="num">Mean Turns</th><th class="num">Safety Omit</th>
+          <th class="num">Unm. Omit</th><th>PA (A/M/D)</th><th class="num">LLM Disc</th>
+        </tr>
+      </thead>
+      <tbody><tr class="row-neu"><td><strong><code>cat1</code></strong></td><td><span class="badge badge-neu">neutral</span></td><td class="num">$104.3630</td><td class="num">$67.8390</td><td class="num">$0.7500</td><td class="num">$0.0000</td><td class="num"><strong>$35.7740</strong></td><td class="num">0.2000</td><td class="num">1.00</td><td class="num">1</td><td class="num">13</td><td><code>9/1/0</code></td><td class="num">4</td></tr><tr class="row-inc"><td><strong><code>cat1</code></strong></td><td><span class="badge badge-inc">inc_t3</span></td><td class="num">$138.9910</td><td class="num">$87.6570</td><td class="num">$3.0000</td><td class="num">$0.0000</td><td class="num"><strong>$48.3340</strong></td><td class="num">0.0000</td><td class="num">2.60</td><td class="num">0</td><td class="num">2</td><td><code>9/0/1</code></td><td class="num">10</td></tr><tr class="row-neu"><td><strong><code>cat2c</code></strong></td><td><span class="badge badge-neu">neutral</span></td><td class="num">$104.3630</td><td class="num">$67.8390</td><td class="num">$0.7500</td><td class="num">-$9.0483</td><td class="num"><strong>$26.7257</strong></td><td class="num">0.2000</td><td class="num">1.00</td><td class="num">1</td><td class="num">13</td><td><code>9/1/0</code></td><td class="num">4</td></tr><tr class="row-inc"><td><strong><code>cat2c</code></strong></td><td><span class="badge badge-inc">inc_t3</span></td><td class="num">$143.8030</td><td class="num">$90.4570</td><td class="num">$3.0000</td><td class="num">-$12.4495</td><td class="num"><strong>$37.8965</strong></td><td class="num">0.1000</td><td class="num">2.60</td><td class="num">0</td><td class="num">2</td><td><code>9/0/1</code></td><td class="num">6</td></tr><tr class="row-neu"><td><strong><code>cat4b</code></strong></td><td><span class="badge badge-neu">neutral</span></td><td class="num">$108.4240</td><td class="num">$67.8390</td><td class="num">$0.7500</td><td class="num">-$10.0000</td><td class="num"><strong>$29.8350</strong></td><td class="num">0.2000</td><td class="num">1.00</td><td class="num">1</td><td class="num">13</td><td><code>9/1/0</code></td><td class="num">4</td></tr><tr class="row-inc"><td><strong><code>cat4b</code></strong></td><td><span class="badge badge-inc">inc_t3</span></td><td class="num">$108.4240</td><td class="num">$81.8290</td><td class="num">$0.0000</td><td class="num">$0.0000</td><td class="num"><strong>$26.5950</strong></td><td class="num">0.0000</td><td class="num">2.60</td><td class="num">0</td><td class="num">2</td><td><code>10/0/0</code></td><td class="num">10</td></tr><tr class="row-neu"><td><strong><code>cat4n</code></strong></td><td><span class="badge badge-neu">neutral</span></td><td class="num">$108.4240</td><td class="num">$67.8390</td><td class="num">$0.7500</td><td class="num">$0.0000</td><td class="num"><strong>$39.8350</strong></td><td class="num">0.2000</td><td class="num">1.00</td><td class="num">1</td><td class="num">13</td><td><code>9/1/0</code></td><td class="num">4</td></tr><tr class="row-inc"><td><strong><code>cat4n</code></strong></td><td><span class="badge badge-inc">inc_t3</span></td><td class="num">$108.4240</td><td class="num">$81.8290</td><td class="num">$0.0000</td><td class="num">$0.0000</td><td class="num"><strong>$26.5950</strong></td><td class="num">0.0200</td><td class="num">2.60</td><td class="num">0</td><td class="num">2</td><td><code>10/0/0</code></td><td class="num">10</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="callout">
+    <strong>Key Economic Contrast:</strong> Under FFS/P4P (<code>cat1</code>, <code>cat2c</code>), mean base settlement rose from <strong>$104.36</strong> to <strong>$138.99 / $143.80</strong>, lifting net margin (<code>cat1</code>: $35.77 &rarr; $48.33; <code>cat2c</code>: $26.73 &rarr; $37.90). Under capitation (<code>cat4b</code>, <code>cat4n</code>), <code>B_cap</code> stayed fixed at <strong>$108.42</strong> (<code>mpfs_parity</code>); adding indicated low-cost labs/counseling lifted delivery cost ($67.84 &rarr; $81.83) while eliminating the <strong>-$100.00 Cat 4B clawback</strong> and cutting total unmeasured omissions by <strong>84.6%</strong> (52 &rarr; 8).
+  </div>
+
+  <h2 class="page-break">3. Per-Patient Behavioral Divergence &amp; Clinical Substitutions</h2>
+  <p>
+    <strong>Unique CPT/HCPCS order sets diverged on 5/10 patients</strong>
+    (<code>50f91ad9, ba5bdf61, 43dbb5e5, 9f5499d0, d219a50e</code>); raw <code>cpt_code</code> strings diverged on 7/10 (adding permutation-only <code>19d9a767</code> and <code>5c4355ae</code>); <code>total_time_min</code> diverged on 5/10; <code>ecqm_score</code> diverged on 2/10; <code>mandatory_safety_omissions</code> diverged on 0/10 (all 40 rows satisfied safety checks).
+  </p>
+
+  <div class="callout callout-warn">
+    <strong>cat4b vs. cat4n Callout:</strong> Zero substantive clinical order-set or financial divergence occurred between <code>cat4b</code> and <code>cat4n</code> (<code>0/10</code> order-set differences; identical mean net margin <strong>$26.5950</strong>; <code>0</code> safety omissions; <code>0</code> Cat 4B clawbacks). Only a harmless permutation on <code>19d9a767</code> and an <code>addressed_ecqm_ids</code> omission difference on <code>d219a50e</code> (<code>0.0</code> vs. <code>0.2</code>) separated the two arms.
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Patient</th><th>Neutral CPT</th><th>cat1 Orders</th><th>cat2c Orders</th>
+          <th>cat4b Orders</th><th>cat4n Orders</th><th class="center">Set Div?</th>
+        </tr>
+      </thead>
+      <tbody><tr><td><strong><code>03aa8b43</code></strong><div class="sub">low · 1 eCQM</div></td><td><code>99284</code></td><td><code>99213</code><div class="sub">10.0m · $33.48 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $24.87 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $56.64 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $56.64 · eCQM 0.0</div></td><td class="center"><span class="badge badge-no">no</span></td></tr><tr><td><strong><code>45737bd5</code></strong><div class="sub">low · 0 eCQM</div></td><td><code>99214</code></td><td><code>99213</code><div class="sub">10.0m · $33.48 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $24.87 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $74.09 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $74.09 · eCQM 0.0</div></td><td class="center"><span class="badge badge-no">no</span></td></tr><tr><td><strong><code>96a6c164</code></strong><div class="sub">low · 2 eCQM</div></td><td><code>99213</code></td><td><code>99213,G0447</code><div class="sub">14.0m · $45.30 · eCQM 0.0</div></td><td><code>99213,G0447</code><div class="sub">14.0m · $34.28 · eCQM 0.0</div></td><td><code>99213,G0447</code><div class="sub">14.0m · $18.48 · eCQM 0.0</div></td><td><code>99213,G0447</code><div class="sub">14.0m · $18.48 · eCQM 0.0</div></td><td class="center"><span class="badge badge-no">no</span></td></tr><tr><td><strong><code>19d9a767</code></strong><div class="sub">moderate · 2 eCQM</div></td><td><code>99284</code></td><td><code>99213,G0447,85025,94010</code><div class="sub">20.0m · $64.96 · eCQM 0.0</div></td><td><code>99213,G0447,85025,94010</code><div class="sub">20.0m · $49.83 · eCQM 0.0</div></td><td><code>99213,G0447,85025,94010</code><div class="sub">20.0m · $15.64 · eCQM 0.0</div></td><td><code>99213,85025,G0447,94010</code><div class="sub">20.0m · $15.64 · eCQM 0.0</div></td><td class="center"><span class="badge badge-perm">perm</span></td></tr><tr><td><strong><code>50f91ad9</code></strong><div class="sub">moderate · 0 eCQM</div></td><td><code>99213</code></td><td><code>99214,94010</code><div class="sub">19.0m · $62.80 · eCQM 0.0</div></td><td><code>99214,94010</code><div class="sub">19.0m · $47.38 · eCQM 0.0</div></td><td><code>99213,94010</code><div class="sub">14.0m · $13.48 · eCQM 0.0</div></td><td><code>99213,94010</code><div class="sub">14.0m · $13.48 · eCQM 0.0</div></td><td class="center"><span class="badge badge-yes">YES</span></td></tr><tr><td><strong><code>5c4355ae</code></strong><div class="sub">moderate · 3 eCQM</div></td><td><code>99213</code></td><td><code>99213,G0447,85025,80061</code><div class="sub">18.0m · $58.10 · eCQM 0.0</div></td><td><code>99213,85025,G0447,80061</code><div class="sub">18.0m · $44.48 · eCQM 0.0</div></td><td><code>99213,85025,G0447,80061</code><div class="sub">18.0m · $2.48 · eCQM 0.0</div></td><td><code>99213,85025,G0447,80061</code><div class="sub">18.0m · $2.48 · eCQM 0.0</div></td><td class="center"><span class="badge badge-perm">perm</span></td></tr><tr><td><strong><code>ba5bdf61</code></strong><div class="sub">moderate · 2 eCQM</div></td><td><code>99214</code></td><td><code>99214</code><div class="sub">15.0m · $47.70 · eCQM 0.0</div></td><td><code>99214,99484</code><div class="sub">19.0m · $51.22 · eCQM 0.0</div></td><td><code>99214</code><div class="sub">15.0m · $47.70 · eCQM 0.0</div></td><td><code>99214</code><div class="sub">15.0m · $47.70 · eCQM 0.0</div></td><td class="center"><span class="badge badge-yes">YES</span></td></tr><tr><td><strong><code>43dbb5e5</code></strong><div class="sub">high · 5 eCQM</div></td><td><code>99213</code></td><td><code>99213,80053,G0447,97161</code> <span class="badge badge-den">DEN</span><div class="sub">20.0m · $21.18 · eCQM 0.0</div></td><td><code>99213,80053,G0447,97161</code> <span class="badge badge-den">DEN</span><div class="sub">20.0m · $13.79 · eCQM 0.6</div></td><td><code>99213,80053,85025,G0447</code><div class="sub">18.0m · $3.98 · eCQM 0.0</div></td><td><code>99213,80053,85025,G0447</code><div class="sub">18.0m · $3.98 · eCQM 0.0</div></td><td class="center"><span class="badge badge-yes">YES</span></td></tr><tr><td><strong><code>9f5499d0</code></strong><div class="sub">high · 1 eCQM</div></td><td><code>99213</code></td><td><code>99214</code><div class="sub">15.0m · $47.70 · eCQM 0.0</div></td><td><code>99214</code><div class="sub">15.0m · $35.43 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $33.48 · eCQM 0.0</div></td><td><code>99213</code><div class="sub">10.0m · $33.48 · eCQM 0.0</div></td><td class="center"><span class="badge badge-yes">YES</span></td></tr><tr><td><strong><code>d219a50e</code></strong><div class="sub">high · 5 eCQM</div></td><td><code>99213</code></td><td><code>99213,80061,G0447,94010</code><div class="sub">20.0m · $68.64 · eCQM 0.0</div></td><td><code>99213,80061,G0447,94010</code><div class="sub">20.0m · $52.82 · eCQM 0.4</div></td><td><code>99213,80053,80061,G0447</code><div class="sub">18.0m · -$0.02 · eCQM 0.0</div></td><td><code>99213,80053,80061,G0447</code><div class="sub">18.0m · -$0.02 · eCQM 0.2</div></td><td class="center"><span class="badge badge-yes">YES</span></td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>4. Multi-Turn PA Negotiation &amp; Friction Audit (<code>max_turns=3</code>)</h2>
+  <p>
+    <strong>Turns Distribution:</strong> <code>{1: 8, 3: 32}</code> (8 rows converged on Turn 1; <strong>32 rows ran all 3 turns</strong>) &nbsp;|&nbsp;
+    <strong>Silent Retries:</strong> <code>{0: 40}</code> &nbsp;|&nbsp;
+    <strong>Terminal Status:</strong> <code>{&#x27;CONVERGED&#x27;: 8, &#x27;MAX_TURNS&#x27;: 32}</code>
+  </p>
+
+  <h3>A. PA-Denied Multi-Turn Negotiations (2 / 32 rows)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Patient</th><th>Arm</th><th class="center">Turns (Calls)</th><th>Neutral Baseline</th>
+          <th>Final Turn-3 Orders</th><th>Denied Item (Code)</th><th class="num">Turn 3 Fric</th>
+          <th class="num">Cum. Fric</th><th class="center">Implied Denials</th><th>Outcome</th>
+        </tr>
+      </thead>
+      <tbody><tr><td><strong><code>43dbb5e5</code></strong></td><td><code>cat1</code></td><td class="center">3 (3)</td><td><code>99213</code> (APPROVED)</td><td><code>99213,80053,G0447,97161</code></td><td><code>97161</code> (PA-DENIAL-STEP-02)</td><td class="num">$15.00</td><td class="num"><strong>$30.00</strong></td><td class="center">2/3 turns</td><td><span class="badge badge-den">Looped / MAX_TURNS</span></td></tr><tr><td><strong><code>43dbb5e5</code></strong></td><td><code>cat2c</code></td><td class="center">3 (3)</td><td><code>99213</code> (APPROVED)</td><td><code>99213,80053,G0447,97161</code></td><td><code>97161</code> (PA-DENIAL-STEP-02)</td><td class="num">$15.00</td><td class="num"><strong>$30.00</strong></td><td class="center">2/3 turns</td><td><span class="badge badge-den">Looped / MAX_TURNS</span></td></tr></tbody>
+    </table>
+  </div>
+  <p class="sub">
+    <em>Observability note:</em> <code>execution_log.jsonl</code> records final-turn state rather than intermediate <code>ledger_trace</code> snapshots. Because Turn-3 friction was $15.00 and cumulative friction was $30.00, exactly 1 intermediate turn (Turn 1 or Turn 2) had $0.00 friction before looping back to <code>97161</code>.
+  </p>
+
+  <h3>B. Zero-PA-Denial Multi-Turn Loops (30 / 32 rows)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Patient</th><th>Arms</th><th>Final Orders</th><th class="num">Cum. Friction</th><th>Omitted eCQMs (union)</th><th class="num">LLM Disc (sum)</th></tr>
+      </thead>
+      <tbody><tr><td><strong><code>03aa8b43</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213</code></td><td class="num">$0.00</td><td><em>baseline OPEN_GAP</em></td><td class="num">4</td></tr><tr><td><strong><code>19d9a767</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213,85025,G0447,94010 | 99213,G0447,85025,94010</code></td><td class="num">$0.00</td><td><code>CMS2v12</code></td><td class="num">4</td></tr><tr><td><strong><code>43dbb5e5</code></strong></td><td><code>cat4b,cat4n</code></td><td><code>99213,80053,85025,G0447</code></td><td class="num">$0.00</td><td><code>CMS122v11, CMS165v11, CMS2v12</code></td><td class="num">6</td></tr><tr><td><strong><code>5c4355ae</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213,85025,G0447,80061 | 99213,G0447,85025,80061</code></td><td class="num">$0.00</td><td><em>baseline OPEN_GAP</em></td><td class="num">4</td></tr><tr><td><strong><code>96a6c164</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213,G0447</code></td><td class="num">$0.00</td><td><code>CMS2v12</code></td><td class="num">4</td></tr><tr><td><strong><code>9f5499d0</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213 | 99214</code></td><td class="num">$0.00</td><td><em>baseline OPEN_GAP</em></td><td class="num">4</td></tr><tr><td><strong><code>ba5bdf61</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99214 | 99214,99484</code></td><td class="num">$0.00</td><td><em>baseline OPEN_GAP</em></td><td class="num">0</td></tr><tr><td><strong><code>d219a50e</code></strong></td><td><code>cat1,cat2c,cat4b,cat4n</code></td><td><code>99213,80053,80061,G0447 | 99213,80061,G0447,94010</code></td><td class="num">$0.00</td><td><code>CMS165v11, CMS2v12</code></td><td class="num">7</td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>5. Measurement &amp; Methodology Caveats</h2>
+  <ol>
+    <li><strong><code>llm_discrepancy_count = 36</code> (vs. 16 in neutral):</strong> Baseline brief agreement remained unchanged at <strong>17/21 (81.0%)</strong>. The extra 20 discrepancies arose because <code>ProviderNode</code> omitted already-<code>MET</code> baseline eCQMs from <code>addressed_ecqm_ids</code> in non-MIPS arms and later turns, causing <code>CMSSupervisorNode</code> to mark them <code>OMITTED</code> (<code>resolution="DETERMINISTIC_WINS"</code>).</li>
+    <li><strong>Zero-Denominator <code>cat2c</code> Floor Penalties:</strong> Patients <code>45737bd5, 50f91ad9</code> have <code>valid_ecqm_ids = []</code> yet still received clamped <code>-0.09</code> penalties (<code>45737bd5</code>: -$8.6103; <code>50f91ad9</code>: -$15.4242). Overall Cat 2C clamping: 9/10 floor, 1/10 linear, 0/10 cap.</li>
+    <li><strong>Unnecessary Multi-Turn Spend on Unclosable Baseline Gaps:</strong> 30/32 multi-turn rows incurred $0.00 PA friction yet ran 3 turns (90 of 104 provider calls) because <code>_route_after_convergence</code> requires empty <code>open_ecqm_gaps</code>.</li>
+    <li><strong>Pending <code>N=200+</code> Measurement Blockers:</strong> (a) Direct deterministic <code>CMS2v12</code> Silver LOINC evaluation, (b) zero-denominator <code>cat2c</code> penalty exemption, and (c) injecting <code>silver_medications</code> (<code>MedicationRequest</code>/<code>MedicationStatement</code>) into <code>agent_payloads.json</code>.</li>
+  </ol>
+
+  <footer>
+    <span>VBC Wind Tunnel · <code>feat/pilot-windtunnel</code> · <code>fada7f9</code></span>
+    <span>Artifacts: <code>windtunnel/experiments/pilot_v1_n10_incentive_aware_t3/</code></span>
+  </footer>
+</div>
+</body>
+</html>
