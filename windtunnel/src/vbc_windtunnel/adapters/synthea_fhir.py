@@ -20,6 +20,7 @@ from vbc_windtunnel.adapters.base import BaseDataAdapter, compute_file_sha256
 from vbc_windtunnel.schemas import (
     CanonicalCondition,
     CanonicalEncounter,
+    CanonicalMedication,
     CanonicalObservation,
     CanonicalPatient,
     CanonicalPatientBundle,
@@ -191,6 +192,7 @@ class SyntheaFHIRAdapter(BaseDataAdapter):
         condition_resources: list[dict[str, Any]] = []
         observation_resources: list[dict[str, Any]] = []
         encounter_resources: list[dict[str, Any]] = []
+        medication_resources: list[dict[str, Any]] = []
 
         for entry in entries:
             if not isinstance(entry, dict):
@@ -207,6 +209,8 @@ class SyntheaFHIRAdapter(BaseDataAdapter):
                 observation_resources.append(resource)
             elif rtype == "Encounter":
                 encounter_resources.append(resource)
+            elif rtype in {"MedicationRequest", "MedicationStatement"}:
+                medication_resources.append(resource)
 
         if not patient_resources:
             return None
@@ -243,6 +247,15 @@ class SyntheaFHIRAdapter(BaseDataAdapter):
             )
             for idx, res in enumerate(encounter_resources)
         ]
+        medications = [
+            self._parse_medication(
+                res,
+                fallback_patient_id=patient.patient_id,
+                source_file=file_label,
+                idx=idx,
+            )
+            for idx, res in enumerate(medication_resources)
+        ]
         episode = self._build_patient_episode(
             patient=patient,
             conditions=conditions,
@@ -257,6 +270,7 @@ class SyntheaFHIRAdapter(BaseDataAdapter):
             conditions=conditions,
             observations=observations,
             encounters=encounters,
+            medications=medications,
             episode=episode,
         )
 
@@ -937,6 +951,132 @@ class SyntheaFHIRAdapter(BaseDataAdapter):
             organization_display=organization_display,
             location_display=location_display,
             is_ambulatory=is_ambulatory,
+            source_system=self.source_system,
+            source_file=source_file,
+            source_record_hash=record_hash,
+            data_quality_flags=flags,
+        )
+
+    def _parse_medication(
+        self,
+        resource: dict[str, Any],
+        fallback_patient_id: str,
+        source_file: str,
+        idx: int,
+    ) -> CanonicalMedication:
+        flags: list[str] = []
+        record_hash = _canonical_record_sha256(resource)
+        raw_rtype = str(resource.get("resourceType") or "MedicationRequest")
+        resource_type = (
+            "MedicationStatement" if raw_rtype == "MedicationStatement" else "MedicationRequest"
+        )
+
+        medication_id = str(resource.get("id") or "").strip()
+        if not medication_id:
+            medication_id = f"synthetic_med_{fallback_patient_id}_{idx}_{record_hash[:8]}"
+            flags.append("MISSING_MEDICATION_ID")
+
+        subject_ref = (
+            _strip_fhir_ref(resource.get("subject", {}).get("reference"))
+            if isinstance(resource.get("subject"), dict)
+            else None
+        )
+        if not subject_ref:
+            subject_ref = fallback_patient_id
+            flags.append("MISSING_SUBJECT_REF")
+
+        enc_obj = resource.get("encounter") or resource.get("context")
+        encounter_id = (
+            _strip_fhir_ref(enc_obj.get("reference")) if isinstance(enc_obj, dict) else None
+        )
+
+        status_raw = resource.get("status")
+        status = str(status_raw).strip() if status_raw else None
+        if not status:
+            flags.append("MISSING_MEDICATION_STATUS")
+        intent_raw = resource.get("intent")
+        intent = str(intent_raw).strip() if intent_raw else None
+
+        med_cc = resource.get("medicationCodeableConcept")
+        rxnorm_code: str | None = None
+        code_system: str | None = None
+        medication_name: str | None = None
+        if isinstance(med_cc, dict):
+            codings = [c for c in (med_cc.get("coding") or []) if isinstance(c, dict)]
+            preferred = next(
+                (
+                    c
+                    for c in codings
+                    if "rxnorm" in str(c.get("system") or "").lower()
+                ),
+                codings[0] if codings else {},
+            )
+            if preferred.get("code"):
+                rxnorm_code = str(preferred["code"]).strip()
+            if preferred.get("system"):
+                code_system = str(preferred["system"]).strip()
+            if preferred.get("display"):
+                medication_name = str(preferred["display"]).strip()
+            elif med_cc.get("text"):
+                medication_name = str(med_cc["text"]).strip()
+        elif isinstance(resource.get("medicationReference"), dict):
+            disp = resource["medicationReference"].get("display")
+            if disp:
+                medication_name = str(disp).strip()
+
+        if not medication_name:
+            medication_name = rxnorm_code or "UNKNOWN_MEDICATION"
+            flags.append("MISSING_MEDICATION_NAME")
+
+        # Extract concise dosage text from dosageInstruction (MedicationRequest) or dosage (MedicationStatement)
+        dosage_list = resource.get("dosageInstruction") or resource.get("dosage") or []
+        dosage_text: str | None = None
+        if isinstance(dosage_list, list) and dosage_list and isinstance(dosage_list[0], dict):
+            d0 = dosage_list[0]
+            if d0.get("text"):
+                dosage_text = str(d0["text"]).strip()
+            else:
+                parts: list[str] = []
+                dose_and_rate = d0.get("doseAndRate")
+                if isinstance(dose_and_rate, list) and dose_and_rate and isinstance(dose_and_rate[0], dict):
+                    dq = dose_and_rate[0].get("doseQuantity")
+                    if isinstance(dq, dict) and dq.get("value") is not None:
+                        unit = str(dq.get("unit") or "").strip()
+                        parts.append(f"{dq['value']} {unit}".strip())
+                timing = d0.get("timing")
+                if isinstance(timing, dict) and isinstance(timing.get("repeat"), dict):
+                    rep = timing["repeat"]
+                    freq = rep.get("frequency")
+                    period = rep.get("period")
+                    p_unit = rep.get("periodUnit")
+                    if freq is not None and period is not None and p_unit:
+                        parts.append(f"{freq}x per {period} {p_unit}")
+                if d0.get("asNeededBoolean") is True:
+                    parts.append("as needed")
+                if parts:
+                    dosage_text = "; ".join(parts)
+
+        authored_raw = (
+            resource.get("authoredOn")
+            or resource.get("effectiveDateTime")
+            or resource.get("dateAsserted")
+        )
+        authored_datetime = str(authored_raw).strip() if authored_raw else None
+        is_active = bool(status and status.lower() == "active")
+
+        return CanonicalMedication(
+            medication_id=medication_id,
+            patient_id=subject_ref,
+            encounter_id=encounter_id,
+            resource_type=resource_type,  # type: ignore[arg-type]
+            status=status,
+            intent=intent,
+            rxnorm_code=rxnorm_code,
+            code_system=code_system,
+            medication_name=medication_name,
+            dosage_text=dosage_text,
+            authored_datetime=authored_datetime,
+            is_active=is_active,
             source_system=self.source_system,
             source_file=source_file,
             source_record_hash=record_hash,

@@ -248,6 +248,43 @@ def build_payloads() -> None:
                 [pid],
             )
 
+        # 8. Medications (silver_medications, if present)
+        medications: list[dict[str, Any]] = []
+        active_medications: list[dict[str, Any]] = []
+        if "silver_medications" in views:
+            med_rows = fetch_dicts(
+                con,
+                """
+                SELECT
+                    medication_id,
+                    resource_type,
+                    medication_name,
+                    rxnorm_code,
+                    code_system,
+                    dosage_text,
+                    status,
+                    intent,
+                    authored_datetime,
+                    is_active
+                FROM silver_medications
+                WHERE patient_id = ?
+                ORDER BY is_active DESC, authored_datetime DESC NULLS LAST, medication_id ASC
+                """,
+                [pid],
+            )
+            medications = med_rows
+            active_medications = [
+                {
+                    "medication_name": m["medication_name"],
+                    "rxnorm_code": m["rxnorm_code"],
+                    "dosage_text": m["dosage_text"],
+                    "status": m["status"] or "active",
+                    "authored_datetime": m["authored_datetime"],
+                }
+                for m in med_rows
+                if bool(m.get("is_active"))
+            ]
+
         # Assemble unified Gold payload consumed by all 3 agents
         payload = {
             "schema_version": "gold_pilot_v1",
@@ -256,6 +293,8 @@ def build_payloads() -> None:
             "demographics": demographics,
             "clinical_state": {
                 "conditions": conditions,
+                "active_medications": active_medications,
+                "medications": medications,
                 "recent_encounters": encounters,
                 "latest_observations": latest_observations,
                 "hba1c_trajectory": hba1c_history,
@@ -265,6 +304,16 @@ def build_payloads() -> None:
                 "provider_focus": {
                     "complexity_tier": cohort_meta.get("complexity_tier"),
                     "active_condition_count": len(conditions),
+                    "active_medication_count": len(active_medications),
+                    "active_medications": [
+                        {
+                            "medication_name": m["medication_name"],
+                            "rxnorm_code": m["rxnorm_code"],
+                            "dosage_text": m["dosage_text"],
+                            "status": m["status"],
+                        }
+                        for m in active_medications
+                    ],
                     "latest_hba1c": hba1c_history[0] if hba1c_history else None,
                 },
                 "payer_auditor_focus": {

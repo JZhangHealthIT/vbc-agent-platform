@@ -335,6 +335,7 @@ def _build_patient_prompt_input(patient_payload: dict[str, Any], allowed_ecqm_id
         "agent_views": patient_payload.get("agent_views", {}),
         "clinical_state": {
             "conditions": prioritized_conditions,
+            "active_medications": clinical_state.get("active_medications", []),
             "hba1c_trajectory": clinical_state.get("hba1c_trajectory", []),
             "latest_observations": (clinical_state.get("latest_observations") or [])[:20],
             "recent_encounters": (clinical_state.get("recent_encounters") or [])[:15],

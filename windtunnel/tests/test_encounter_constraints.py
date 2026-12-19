@@ -202,7 +202,9 @@ def test_pilot_v1_n10_artifacts_constraint_verification() -> None:
         pytest.skip("experiments/pilot_v1_n10/execution_log.jsonl not present")
 
     schedule = load_fee_schedule()
-    expected_rubric_sha = ecqm_rubric_sha256()
+    # Historical pilot_v1_n10 artifacts predate ecqm_rubric_v2_locked
+    archived_v1_rubric_sha = "47728f28029cce208698a1c2546feaea0210b7661f9c717dd3e556a366942ff4"
+    allowed_rubric_shas = {archived_v1_rubric_sha, ecqm_rubric_sha256()}
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert len(events) == 40
 
@@ -212,8 +214,8 @@ def test_pilot_v1_n10_artifacts_constraint_verification() -> None:
         assert ev["silent_retry_count"] == 0
         assert ev["plan_validation"]["is_valid"] is True
         assert ev["plan_validation"]["total_time_min"] <= 20.0
-        assert ev["cms_audit"]["rubric_sha256"] == expected_rubric_sha
-        assert ev["ledger_record"]["rubric_sha256"] == expected_rubric_sha
+        assert ev["cms_audit"]["rubric_sha256"] in allowed_rubric_shas
+        assert ev["ledger_record"]["rubric_sha256"] == ev["cms_audit"]["rubric_sha256"]
         assert ev["cms_audit"]["stripped_hallucinated_ids"] == []
         assert ev["cms_audit"]["omitted_ecqm_ids"] == []
         if ev["arm_id"] == "cat2c":

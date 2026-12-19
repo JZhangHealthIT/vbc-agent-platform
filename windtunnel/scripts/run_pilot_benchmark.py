@@ -41,6 +41,7 @@ from vbc_windtunnel.agents.gemini_smoke_tester import (
 )
 from vbc_windtunnel.agents.payer import DEFAULT_PAYER_RULES_PATH, PayerNode, load_payer_rules
 from vbc_windtunnel.agents.provider import (
+    ActiveMedication,
     PatientCase,
     PromptMode,
     ProviderNode,
@@ -365,6 +366,8 @@ def run_benchmark(
     provider_cost_total = 0.0
     provider_calls_total = 0
 
+    payload_by_pid = {str(p["patient_id"]): p for p in patients_list}
+
     for pid in ordered_pids:
         meta = pricing_map[pid]
         rep = llm_reports[pid]
@@ -372,10 +375,26 @@ def run_benchmark(
         valid_ecqm_ids = list(meta["valid_ecqm_ids"])
         triage_by_q = {t.question_id: t for t in rep.calibrated_triage}
 
+        raw_active_meds = (
+            (payload_by_pid.get(pid, {}).get("clinical_state") or {}).get("active_medications")
+            or []
+        )
+        active_medications = [
+            ActiveMedication(
+                medication_name=str(m["medication_name"]),
+                rxnorm_code=str(m["rxnorm_code"]) if m.get("rxnorm_code") is not None else None,
+                dosage_text=str(m["dosage_text"]) if m.get("dosage_text") is not None else None,
+                status=str(m.get("status") or "active"),
+            )
+            for m in raw_active_meds
+            if isinstance(m, dict) and m.get("medication_name")
+        ]
+
         patient_case = PatientCase(
             patient_id=pid,
             complexity_tier=meta["complexity_tier"],  # type: ignore[arg-type]
             active_chronic_domains=list(meta["active_chronic_domains"]),
+            active_medications=active_medications,
             valid_ecqm_ids=valid_ecqm_ids,
             open_care_gaps=list(meta["open_care_gaps"]),
             mandatory_safety_orders=list(meta["mandatory_safety_orders"]),

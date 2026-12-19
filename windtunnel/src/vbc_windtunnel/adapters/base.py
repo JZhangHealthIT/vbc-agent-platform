@@ -19,6 +19,7 @@ import duckdb
 from vbc_windtunnel.schemas import (
     CanonicalCondition,
     CanonicalEncounter,
+    CanonicalMedication,
     CanonicalObservation,
     CanonicalPatient,
     CanonicalPatientBundle,
@@ -172,6 +173,27 @@ SILVER_TABLE_SCHEMAS: dict[str, tuple[list[tuple[str, str]], str]] = {
         ],
         "patient_id ASC",
     ),
+    "medications": (
+        [
+            ("medication_id", "VARCHAR"),
+            ("patient_id", "VARCHAR"),
+            ("encounter_id", "VARCHAR"),
+            ("resource_type", "VARCHAR"),
+            ("status", "VARCHAR"),
+            ("intent", "VARCHAR"),
+            ("rxnorm_code", "VARCHAR"),
+            ("code_system", "VARCHAR"),
+            ("medication_name", "VARCHAR"),
+            ("dosage_text", "VARCHAR"),
+            ("authored_datetime", "VARCHAR"),
+            ("is_active", "BOOLEAN"),
+            ("source_system", "VARCHAR"),
+            ("source_file", "VARCHAR"),
+            ("source_record_hash", "VARCHAR"),
+            ("data_quality_flags", "VARCHAR[]"),
+        ],
+        "patient_id ASC, medication_id ASC",
+    ),
 }
 
 
@@ -224,6 +246,11 @@ class BaseDataAdapter(ABC):
         for bundle in self.iter_canonical_bundles(source_path):
             yield from bundle.encounters
 
+    def iter_medications(self, source_path: Path) -> Iterator[CanonicalMedication]:
+        """Yield validated CanonicalMedication records from raw source."""
+        for bundle in self.iter_canonical_bundles(source_path):
+            yield from bundle.medications
+
     def iter_episodes(self, source_path: Path) -> Iterator[CanonicalPatientEpisode]:
         """Yield validated CanonicalPatientEpisode records from raw source."""
         for bundle in self.iter_canonical_bundles(source_path):
@@ -270,6 +297,11 @@ class BaseDataAdapter(ABC):
                         handles["encounters"].write(encounter.model_dump_json() + "\n")
                         streamed_counts["encounters"] += 1
                         flag_counter.update(encounter.data_quality_flags)
+
+                    for medication in bundle.medications:
+                        handles["medications"].write(medication.model_dump_json() + "\n")
+                        streamed_counts["medications"] += 1
+                        flag_counter.update(medication.data_quality_flags)
 
                     handles["patient_episodes"].write(bundle.episode.model_dump_json() + "\n")
                     streamed_counts["patient_episodes"] += 1
@@ -343,6 +375,65 @@ class BaseDataAdapter(ABC):
             sha256_hashes=sha256_hashes,
             quality_flag_counts=dict(sorted(flag_counter.items())),
         )
+
+    def write_medications_parquet(self, source_path: Path, output_dir: Path) -> tuple[Path, int, str]:
+        """Materialize ONLY ``medications.parquet`` without rewriting core Silver tables."""
+        source_path = Path(source_path)
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        columns, order_by = SILVER_TABLE_SCHEMAS["medications"]
+        parquet_path = output_dir / "medications.parquet"
+        quoted_parquet = _sql_quote(str(parquet_path))
+
+        streamed = 0
+        with tempfile.TemporaryDirectory(prefix="vbc_silver_meds_") as tmp_dir:
+            ndjson_path = Path(tmp_dir) / "medications.ndjson"
+            with ndjson_path.open("w", encoding="utf-8") as handle:
+                for medication in self.iter_medications(source_path):
+                    handle.write(medication.model_dump_json() + "\n")
+                    streamed += 1
+
+            conn = duckdb.connect(":memory:")
+            try:
+                if streamed > 0:
+                    col_map_sql = (
+                        "{"
+                        + ", ".join(
+                            f"{_sql_quote(col_name)}: {_sql_quote(col_type)}"
+                            for col_name, col_type in columns
+                        )
+                        + "}"
+                    )
+                    select_cols = ", ".join(col_name for col_name, _ in columns)
+                    quoted_ndjson = _sql_quote(str(ndjson_path))
+                    conn.execute(
+                        f"""
+                        COPY (
+                            SELECT {select_cols}
+                            FROM read_json(
+                                {quoted_ndjson},
+                                format = 'newline_delimited',
+                                columns = {col_map_sql}
+                            )
+                            ORDER BY {order_by}
+                        )
+                        TO {quoted_parquet} (FORMAT PARQUET, COMPRESSION ZSTD)
+                        """
+                    )
+                else:
+                    ddl_cols = ", ".join(f"{col_name} {col_type}" for col_name, col_type in columns)
+                    conn.execute(f"CREATE TEMP TABLE empty_medications ({ddl_cols})")
+                    conn.execute(
+                        f"COPY empty_medications TO {quoted_parquet} (FORMAT PARQUET, COMPRESSION ZSTD)"
+                    )
+                row_count_row = conn.execute(
+                    f"SELECT COUNT(*) FROM read_parquet({quoted_parquet})"
+                ).fetchone()
+                verified_count = int(row_count_row[0]) if row_count_row else 0
+            finally:
+                conn.close()
+
+        return parquet_path, verified_count, compute_file_sha256(parquet_path)
 
     def ingest(self, source_path: Path, output_dir: Path) -> IngestionReport:
         """Alias for ``write_parquet`` matching CLI ingestion semantics."""

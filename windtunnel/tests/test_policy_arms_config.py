@@ -211,3 +211,11 @@ def test_render_contract_context_distinct_dynamic_and_guardrails() -> None:
     for non_clawback_arm in ("cat1", "cat2c", "cat4n"):
         lc = rendered[non_clawback_arm].lower()
         assert "clawback" not in lc
+
+    # Zero-denominator exemption wording appears ONLY in cat2c
+    assert "valid_ecqm_count == 0" in rendered["cat2c"]
+    assert "exempt" in rendered["cat2c"].lower()
+    assert "$0.00" in rendered["cat2c"]
+    for non_mips_arm in ("cat1", "cat4b", "cat4n"):
+        assert "valid_ecqm_count == 0" not in rendered[non_mips_arm]
+        assert "exempt" not in rendered[non_mips_arm].lower()

@@ -258,7 +258,8 @@ def render_contract_context(
                 f"{arm_cfg.cat2c_floor:+.2f}, {arm_cfg.cat2c_cap:+.2f}), "
                 "where eCQM_score is the fraction of the patient's locked eligible "
                 f"eCQM denominator (valid_ecqm_ids) achieving MET status and "
-                f"tau_target = {arm_cfg.tau_target:.2f}"
+                f"tau_target = {arm_cfg.tau_target:.2f}; encounters with zero eligible "
+                "eCQMs (valid_ecqm_count == 0) are exempt (Policy Adjustment = $0.00)"
             )
             lines.append(
                 "- Net Encounter Margin: Base + Policy Adjustment - sum(delivery_cost_usd of approved orders) - Cumulative PA Administrative Friction"
@@ -478,7 +479,7 @@ class LedgerNode:
             policy_adjustment = 0.0
         elif arm_config.arm_id == "cat2c":
             base_settlement = round(float(approved_allowable_usd), 4)
-            if arm_config.alpha == 0.0:
+            if arm_config.alpha == 0.0 or len(locked_valid) == 0:
                 raw_mult = 0.0
                 clamped_mult = 0.0
                 policy_adjustment = 0.0

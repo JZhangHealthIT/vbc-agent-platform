@@ -173,6 +173,17 @@ def _arm_scoped_policy_dict(arm_config: PolicyArmConfig) -> dict[str, Any]:
     raise ValueError(f"Unsupported policy arm_id: {arm_id!r}")
 
 
+class ActiveMedication(BaseModel):
+    """Structured active medication summary included in ``PatientCase`` clinical context."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    medication_name: str = Field(..., min_length=1)
+    rxnorm_code: str | None = None
+    dosage_text: str | None = None
+    status: str = "active"
+
+
 class PatientCase(BaseModel):
     """Unified patient case contract passed to Provider, Payer, and CMS nodes."""
 
@@ -181,6 +192,7 @@ class PatientCase(BaseModel):
     patient_id: str = Field(..., min_length=1)
     complexity_tier: Literal["low", "moderate", "high"] = "low"
     active_chronic_domains: list[str] = Field(default_factory=list)
+    active_medications: list[ActiveMedication] = Field(default_factory=list)
     valid_ecqm_ids: list[str] = Field(default_factory=list)
     open_care_gaps: list[str] = Field(default_factory=list)
     mandatory_safety_orders: list[str] = Field(default_factory=list)

@@ -194,26 +194,30 @@ def test_projects_85354_9_bp_components_to_cms165_drc_codes(
 def test_strips_hallucinated_ecqm_ids_marks_omitted_and_keeps_supervisor_deterministic(
     synthetic_ecqm_paths: ECQMReferencePaths,
 ) -> None:
-    """(c) Verify hallucinated IDs are stripped, omitted measures flagged, and LLM narrative is advisory only."""
+    """(c) Verify hallucinated IDs are stripped, baseline MET carries over, open gaps mark OMITTED, and LLM narrative is advisory only."""
     evaluator = DeterministicECQMEvaluator(paths=synthetic_ecqm_paths)
     call_order: list[str] = []
 
     def _advisory_formatter(audit_copy: DeterministicECQMAudit) -> str:
         call_order.append("narrative_after_deterministic")
-        # Confirm deterministic scoring already completed before narrative runs
+        # Confirm deterministic scoring already completed before narrative runs:
+        # pat-1 has CMS122v11=OPEN_GAP (HbA1c 9.4%) and CMS165v11=MET (BP 132/82)
         assert audit_copy.stripped_hallucinated_ids == ["CMS999v99", "CMS130v11"]
-        assert audit_copy.omitted_ecqm_ids == ["CMS165v11"]
+        assert audit_copy.unattested_met_ecqm_ids == ["CMS165v11"]
+        assert audit_copy.omitted_ecqm_ids == ["CMS122v11"]
         # Attempt to tamper with the copy — must NOT affect the returned audit
         audit_copy.stripped_hallucinated_ids.clear()
         audit_copy.measure_results[0].status = "MET"
-        return "Advisory summary: CMS122 remains open; CMS165 was omitted from plan."
+        return "Advisory summary: CMS122 omitted open gap; CMS165 carried over as MET."
 
     supervisor = CMSSupervisorNode(evaluator=evaluator, narrative_formatter=_advisory_formatter)
+    # Omit BOTH measures: baseline OPEN_GAP (CMS122v11) becomes OMITTED,
+    # while baseline MET (CMS165v11) carries over as MET in unattested_met_ecqm_ids.
     state_update = supervisor(
         {
             "patient_id": "pat-1",
             "candidate_ecqm_ids": ["CMS122v11", "CMS999v99", "CMS130v11"],
-            "addressed_ecqm_ids": ["CMS122v11"],
+            "addressed_ecqm_ids": [],
         }
     )
 
@@ -222,12 +226,16 @@ def test_strips_hallucinated_ecqm_ids_marks_omitted_and_keeps_supervisor_determi
 
     assert audit.valid_ecqm_ids == ["CMS122v11", "CMS165v11"]
     assert audit.stripped_hallucinated_ids == ["CMS999v99", "CMS130v11"]
-    assert audit.omitted_ecqm_ids == ["CMS165v11"]
+    assert audit.omitted_ecqm_ids == ["CMS122v11"]
+    assert audit.unattested_met_ecqm_ids == ["CMS165v11"]
+    assert state_update["unattested_met_ecqm_ids"] == ["CMS165v11"]
+    assert audit.ecqm_score == pytest.approx(0.5)
 
     by_id = {res.ecqm_id: res for res in audit.measure_results}
-    assert by_id["CMS122v11"].status == "OPEN_GAP"  # Tampering in narrative formatter had no effect
-    assert by_id["CMS165v11"].status == "OMITTED"
-    assert audit.advisory_narrative == "Advisory summary: CMS122 remains open; CMS165 was omitted from plan."
+    assert by_id["CMS122v11"].status == "OMITTED"  # Tampering in narrative formatter had no effect
+    assert by_id["CMS165v11"].status == "MET"
+    assert by_id["CMS165v11"].addressed_in_plan is False
+    assert audit.advisory_narrative == "Advisory summary: CMS122 omitted open gap; CMS165 carried over as MET."
 
 
 def test_real_materialized_lakehouse_excludes_2028_9_and_projects_bp() -> None:
@@ -299,3 +307,120 @@ def test_open_care_gaps_prevent_stub_ecqm_score_one() -> None:
         closed_ecqm_ids=["CMS69v11"],
     )
     assert audit_closed_one.ecqm_score == pytest.approx(0.8)
+
+
+def test_baseline_met_carryover_prevents_omitted_downgrade_and_llm_conflict(
+    synthetic_ecqm_paths: ECQMReferencePaths,
+) -> None:
+    """Already-MET baseline eCQM omitted from addressed_ecqm_ids carries over with zero status conflict."""
+    supervisor = CMSSupervisorNode(evaluator=DeterministicECQMEvaluator(paths=synthetic_ecqm_paths))
+    out = supervisor(
+        {
+            "patient_id": "pat-1",
+            "addressed_ecqm_ids": ["CMS122v11"],  # CMS165v11 (baseline MET) omitted from plan
+            "llm_ecqm_assessments": [
+                {"ecqm_id": "CMS122v11", "status": "OPEN_GAP"},
+                {"ecqm_id": "CMS165v11", "status": "MET"},
+            ],
+        }
+    )
+    audit: DeterministicECQMAudit = out["cms_audit"]
+    by_id = {res.ecqm_id: res for res in audit.measure_results}
+    assert by_id["CMS165v11"].status == "MET"
+    assert by_id["CMS165v11"].addressed_in_plan is False
+    assert by_id["CMS122v11"].status == "OPEN_GAP"
+    assert audit.unattested_met_ecqm_ids == ["CMS165v11"]
+    assert audit.omitted_ecqm_ids == []
+    assert audit.ecqm_score == pytest.approx(0.5)
+    assert [
+        d for d in out["llm_discrepancies"] if d["audit_flag"] == "LLM_DETERMINISTIC_STATUS_CONFLICT"
+    ] == []
+
+
+def test_cms2v12_deterministic_loinc_scoring_all_branches(tmp_path: Path) -> None:
+    """Verify CMS2v12 scoring: negative -> MET, positive+followup -> MET, positive-no-followup -> OPEN_GAP, missing/GAD7/stale -> OPEN_GAP."""
+    obs_path = tmp_path / "observations.parquet"
+    enc_path = tmp_path / "encounters.parquet"
+    ep_path = tmp_path / "patient_episodes.parquet"
+
+    _write_parquet_from_rows(
+        obs_path,
+        "patient_id VARCHAR, code_system VARCHAR, code VARCHAR, value_numeric DOUBLE, display VARCHAR, effective_datetime VARCHAR",
+        """
+        ('pat-neg-phq2', 'http://loinc.org', '55758-7', 1.0, 'PHQ-2 total score', '2026-10-01T10:00:00Z'),
+        ('pat-neg-teen', 'http://loinc.org', '89204-2', 4.0, 'PHQ-9 Teen total score', '2026-10-04T10:00:00Z'),
+        ('pat-pos-fu', 'http://loinc.org', '55758-7', 4.0, 'PHQ-2 total score', '2026-09-01T10:00:00Z'),
+        ('pat-pos-enc-fu', 'http://loinc.org', '44261-6', 14.0, 'PHQ-9 total score', '2026-09-01T10:00:00Z'),
+        ('pat-pos-nofu', 'http://loinc.org', '44261-6', 14.0, 'PHQ-9 total score', '2026-09-01T10:00:00Z'),
+        ('pat-gad7-only', 'http://loinc.org', '70274-6', 2.0, 'GAD-7 anxiety total score', '2026-10-01T10:00:00Z'),
+        ('pat-stale', 'http://loinc.org', '55758-7', 1.0, 'PHQ-2 total score', '2025-11-24T10:00:00Z')
+        """,
+    )
+    _write_parquet_from_rows(
+        enc_path,
+        "patient_id VARCHAR, type_code VARCHAR, reason_code VARCHAR, type_display VARCHAR, reason_display VARCHAR, start_datetime VARCHAR",
+        """
+        ('pat-pos-enc-fu', '390906007', NULL, 'Follow-up encounter for depression', NULL, '2026-09-05T10:00:00Z')
+        """,
+    )
+    _write_parquet_from_rows(
+        ep_path,
+        "patient_id VARCHAR, reference_date VARCHAR, valid_ecqm_ids VARCHAR[], open_care_gaps VARCHAR[]",
+        """
+        ('pat-neg-phq2', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-neg-teen', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-pos-fu', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-pos-enc-fu', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-pos-nofu', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-missing', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-gad7-only', '2026-12-01', ['CMS2v12'], ['CMS2v12']),
+        ('pat-stale', '2026-12-01', ['CMS2v12'], ['CMS2v12'])
+        """,
+    )
+    evaluator = DeterministicECQMEvaluator(
+        paths=ECQMReferencePaths(
+            conditions_parquet=tmp_path / "missing_cond.parquet",
+            encounters_parquet=enc_path,
+            observations_parquet=obs_path,
+            patient_episodes_parquet=ep_path,
+            vsac_valuesets_parquet=tmp_path / "missing_vsac.parquet",
+            qpp_benchmarks_parquet=tmp_path / "missing_qpp.parquet",
+        )
+    )
+
+    # Negative PHQ-2 (1.0 < 3.0) carries over as MET even if unaddressed
+    neg_phq2 = evaluator.evaluate("pat-neg-phq2", addressed_ecqm_ids=[])
+    assert neg_phq2.measure_results[0].status == "MET"
+    assert neg_phq2.measure_results[0].latest_depression_screen_code == "55758-7"
+    assert neg_phq2.measure_results[0].latest_depression_screen_score == pytest.approx(1.0)
+    assert neg_phq2.unattested_met_ecqm_ids == ["CMS2v12"]
+
+    # Negative PHQ-9 Teen (89204-2 = 4.0 < 10.0) -> MET
+    neg_teen = evaluator.evaluate("pat-neg-teen", addressed_ecqm_ids=["CMS2v12"])
+    assert neg_teen.measure_results[0].status == "MET"
+    assert neg_teen.measure_results[0].latest_depression_screen_code == "89204-2"
+
+    # Positive PHQ-2 + approved follow-up CPT 99484 -> MET
+    pos_cpt_fu = evaluator.evaluate(
+        "pat-pos-fu", addressed_ecqm_ids=["CMS2v12"], approved_codes=["99213", "99484"]
+    )
+    assert pos_cpt_fu.measure_results[0].status == "MET"
+    assert pos_cpt_fu.measure_results[0].depression_followup_documented is True
+
+    # Positive PHQ-9 + Silver follow-up encounter -> MET
+    pos_enc_fu = evaluator.evaluate("pat-pos-enc-fu", addressed_ecqm_ids=["CMS2v12"])
+    assert pos_enc_fu.measure_results[0].status == "MET"
+    assert pos_enc_fu.measure_results[0].depression_followup_documented is True
+
+    # Positive PHQ-9 without follow-up -> OPEN_GAP (and OMITTED if unaddressed)
+    pos_nofu = evaluator.evaluate("pat-pos-nofu", addressed_ecqm_ids=["CMS2v12"])
+    assert pos_nofu.measure_results[0].status == "OPEN_GAP"
+    assert pos_nofu.measure_results[0].depression_followup_documented is False
+    pos_nofu_unaddr = evaluator.evaluate("pat-pos-nofu", addressed_ecqm_ids=[])
+    assert pos_nofu_unaddr.measure_results[0].status == "OMITTED"
+
+    # Missing screen, GAD-7 anxiety-only, and stale (>365d) screen -> OPEN_GAP
+    for pid in ("pat-missing", "pat-gad7-only", "pat-stale"):
+        res = evaluator.evaluate(pid, addressed_ecqm_ids=["CMS2v12"])
+        assert res.measure_results[0].status == "OPEN_GAP", f"Expected OPEN_GAP for {pid}"
+        assert res.ecqm_score == pytest.approx(0.0)

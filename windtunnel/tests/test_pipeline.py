@@ -330,11 +330,11 @@ def test_manifest_completeness_and_path_resolution(
     assert total_funnel_excluded == manifest.excluded_patients
     assert manifest.eligibility_funnel[-1].remaining_n == manifest.eligible_patients
 
-    # Non-empty SHA-256 digests for spec, all 5 Silver Parquets, and output Gold Parquet
+    # Non-empty SHA-256 digests for spec, all 5 core Silver Parquets (plus optional extensions like medications.parquet), and output Gold Parquet
     assert len(manifest.cohort_spec_sha256) == 64
     assert len(manifest.cohort_parquet_sha256) == 64
-    assert set(manifest.silver_input_hashes.keys()) == {
-        f"{t}.parquet" for t in CORE_SILVER_TABLES
-    }
+    assert {f"{t}.parquet" for t in CORE_SILVER_TABLES}.issubset(
+        set(manifest.silver_input_hashes.keys())
+    )
     for filename, digest in manifest.silver_input_hashes.items():
         assert len(digest) == 64 and digest.strip(), f"Invalid SHA-256 for {filename}"

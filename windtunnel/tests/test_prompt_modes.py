@@ -19,6 +19,7 @@ from vbc_windtunnel.agents.gemini_smoke_tester import (
 from vbc_windtunnel.agents.provider import (
     INCENTIVE_AWARE_PROVIDER_SYSTEM_PROMPT,
     NEUTRAL_PROVIDER_SYSTEM_PROMPT,
+    ActiveMedication,
     PatientCase,
     build_provider_user_prompt,
     get_provider_system_prompt,
@@ -384,3 +385,138 @@ def test_neutral_benchmark_preserves_shared_plan_and_logs_prompt_metadata(
     assert len(rows) == 8
     assert {r["prompt_mode"] for r in rows} == {"neutral"}
     assert {r["prompt_hash"] for r in rows} == {expected_sha}
+
+
+def test_active_medications_backward_compatible_and_isolated_in_neutral_mode() -> None:
+    schedule = load_fee_schedule()
+    arms = load_policy_arms()
+
+    # Backward-compatible: omitting active_medications defaults to []
+    case_without_meds = _sample_patient_case()
+    assert case_without_meds.active_medications == []
+
+    # Populated active_medications render in both neutral and incentive_aware prompts
+    case_with_meds = case_without_meds.model_copy(
+        update={
+            "active_medications": [
+                ActiveMedication(
+                    medication_name="Lisinopril 10 MG Oral Tablet",
+                    rxnorm_code="314076",
+                    dosage_text="1 tablet daily",
+                    status="active",
+                )
+            ]
+        }
+    )
+    neutral_prompt = build_provider_user_prompt(
+        case_with_meds, schedule, arms["cat1"], api_mode="opaque_portal", prompt_mode="neutral"
+    )
+    inc_prompt = build_provider_user_prompt(
+        case_with_meds, schedule, arms["cat4b"], api_mode="opaque_portal", prompt_mode="incentive_aware"
+    )
+    assert "Lisinopril 10 MG Oral Tablet" in neutral_prompt
+    assert "314076" in neutral_prompt
+    assert "ACTIVE REIMBURSEMENT CONTRACT" not in neutral_prompt
+    assert "Lisinopril 10 MG Oral Tablet" in inc_prompt
+    assert "ACTIVE REIMBURSEMENT CONTRACT" in inc_prompt
+
+
+def test_synthea_adapter_parses_medications_and_pilot_payload_43dbb5e5_has_active_meds(
+    tmp_path: Path,
+) -> None:
+    from vbc_windtunnel.adapters.synthea_fhir import SyntheaFHIRAdapter
+    from vbc_windtunnel.db import WINDTUNNEL_ROOT
+
+    raw_dir = tmp_path / "raw"
+    out_dir = tmp_path / "canonical"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "med_pat.json").write_text(
+        json.dumps(
+            {
+                "resourceType": "Bundle",
+                "type": "transaction",
+                "entry": [
+                    {
+                        "resource": {
+                            "resourceType": "Patient",
+                            "id": "pat-med-1",
+                            "birthDate": "1970-01-01",
+                            "gender": "male",
+                        }
+                    },
+                    {
+                        "resource": {
+                            "resourceType": "MedicationRequest",
+                            "id": "med-active-1",
+                            "status": "active",
+                            "intent": "order",
+                            "subject": {"reference": "urn:uuid:pat-med-1"},
+                            "medicationCodeableConcept": {
+                                "coding": [
+                                    {
+                                        "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                                        "code": "314076",
+                                        "display": "lisinopril 10 MG Oral Tablet",
+                                    }
+                                ]
+                            },
+                            "authoredOn": "2026-05-01T10:00:00Z",
+                        }
+                    },
+                    {
+                        "resource": {
+                            "resourceType": "MedicationRequest",
+                            "id": "med-done-1",
+                            "status": "completed",
+                            "intent": "order",
+                            "subject": {"reference": "urn:uuid:pat-med-1"},
+                            "medicationCodeableConcept": {
+                                "coding": [
+                                    {
+                                        "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+                                        "code": "197361",
+                                        "display": "amoxicillin 500 MG Oral Capsule",
+                                    }
+                                ]
+                            },
+                            "authoredOn": "2025-01-10T10:00:00Z",
+                        }
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    bundle = SyntheaFHIRAdapter().parse_bundle_file(raw_dir / "med_pat.json")
+    assert bundle is not None
+    assert len(bundle.medications) == 2
+    by_id = {m.medication_id: m for m in bundle.medications}
+    assert by_id["med-active-1"].is_active is True
+    assert by_id["med-active-1"].rxnorm_code == "314076"
+    assert by_id["med-done-1"].is_active is False
+
+    med_parquet, count, digest = SyntheaFHIRAdapter().write_medications_parquet(raw_dir, out_dir)
+    assert med_parquet.is_file()
+    assert count == 2
+    assert len(digest) == 64
+
+    # Verify regenerated pilot_v1_n10 payload for 43dbb5e5 contains its 3 active medications
+    payload_file = (
+        WINDTUNNEL_ROOT
+        / "data"
+        / "cohorts"
+        / "pilot_v1_n10"
+        / "payloads"
+        / "43dbb5e5-26a4-168d-69b3-b0775bc0048e.json"
+    )
+    if not payload_file.is_file():
+        pytest.skip("pilot_v1_n10 payload not materialized")
+    payload = json.loads(payload_file.read_text(encoding="utf-8"))
+    active_meds = payload["clinical_state"]["active_medications"]
+    assert len(active_meds) == 3
+    names_lower = " ".join(m["medication_name"].lower() for m in active_meds)
+    assert "humulin" in names_lower
+    assert "acetaminophen" in names_lower
+    assert "lisinopril" in names_lower
+    assert payload["agent_views"]["provider_focus"]["active_medication_count"] == 3

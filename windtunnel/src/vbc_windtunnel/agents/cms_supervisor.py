@@ -57,6 +57,7 @@ class CMSSupervisorNode:
         addressed_ecqm_ids: list[str] | None = None,
         closed_ecqm_ids: list[str] | None = None,
         violated_ecqm_ids: list[str] | None = None,
+        approved_codes: list[str] | None = None,
     ) -> CMSAudit:
         """Run deterministic eCQM evaluation first, then attach optional advisory narrative."""
         deterministic_audit = self.evaluator.evaluate(
@@ -66,6 +67,7 @@ class CMSSupervisorNode:
             addressed_ecqm_ids=addressed_ecqm_ids,
             closed_ecqm_ids=closed_ecqm_ids,
             violated_ecqm_ids=violated_ecqm_ids,
+            approved_codes=approved_codes,
         )
 
         if self.narrative_formatter is None:
@@ -78,6 +80,11 @@ class CMSSupervisorNode:
     def __call__(self, state: Mapping[str, Any]) -> dict[str, Any]:
         """LangGraph node entrypoint accepting encounter state and returning ``cms_audit``."""
         patient_id = str(state["patient_id"])
+        active_codes = (
+            state["approved_codes"]
+            if "approved_codes" in state and state["approved_codes"] is not None
+            else state.get("ordered_codes")
+        )
         audit = self.evaluate(
             patient_id=patient_id,
             valid_ecqm_ids=state.get("valid_ecqm_ids"),
@@ -85,6 +92,7 @@ class CMSSupervisorNode:
             addressed_ecqm_ids=state.get("addressed_ecqm_ids"),
             closed_ecqm_ids=state.get("closed_ecqm_ids"),
             violated_ecqm_ids=state.get("violated_ecqm_ids"),
+            approved_codes=list(active_codes) if active_codes is not None else None,
         )
 
         # Optional advisory LLM assessment comparison — deterministic rubric always wins
@@ -104,6 +112,7 @@ class CMSSupervisorNode:
             "llm_discrepancies": [d.model_dump() for d in audit.llm_discrepancies],
             "stripped_hallucinated_ids": list(audit.stripped_hallucinated_ids),
             "omitted_ecqm_ids": list(audit.omitted_ecqm_ids),
+            "unattested_met_ecqm_ids": list(audit.unattested_met_ecqm_ids),
             "open_ecqm_gaps": open_ecqm_gaps,
             "advisory_narrative": audit.advisory_narrative,
         }

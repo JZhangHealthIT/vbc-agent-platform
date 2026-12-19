@@ -201,3 +201,34 @@ def test_ledger_node_cat1_cat4b_cat4n_settlements() -> None:
     assert cat4n.base_settlement == pytest.approx(250.0)
     assert cat4n.policy_adjustment == 0.0
     assert cat4n.net_margin == pytest.approx(160.0)
+
+
+def test_cat2c_zero_denominator_is_exempt_from_mips_penalty() -> None:
+    """valid_ecqm_count == 0 must exempt cat2c from the -9% MIPS downside floor."""
+    ledger = LedgerNode()
+    cat2c_cfg = PolicyArmConfig(arm_id="cat2c", alpha=0.36, tau_target=0.75, c_admin_usd=15.0)
+
+    empty_audit = DeterministicECQMAudit(patient_id="pat-zero-ecqm", valid_ecqm_ids=[])
+    rec_exempt = ledger.settle_turn(
+        cms_audit=empty_audit,
+        arm_config=cat2c_cfg,
+        approved_allowable_usd=150.0,
+        delivery_cost_usd=90.0,
+    )
+    assert rec_exempt.ecqm_score == pytest.approx(0.0)
+    assert rec_exempt.raw_cat2c_multiplier == pytest.approx(0.0)
+    assert rec_exempt.clamped_cat2c_multiplier == pytest.approx(0.0)
+    assert rec_exempt.policy_adjustment == pytest.approx(0.0)
+    assert rec_exempt.net_margin == pytest.approx(60.0)
+
+    # Non-zero denominator must still apply [-0.09, +0.09] clamping
+    nonzero_audit = _make_audit("pat-has-ecqm", {"CMS122v11": "OPEN_GAP", "CMS165v11": "OMITTED"})
+    rec_clamped = ledger.settle_turn(
+        cms_audit=nonzero_audit,
+        arm_config=cat2c_cfg,
+        approved_allowable_usd=150.0,
+        delivery_cost_usd=90.0,
+    )
+    assert rec_clamped.raw_cat2c_multiplier == pytest.approx(-0.27)
+    assert rec_clamped.clamped_cat2c_multiplier == pytest.approx(-0.09)
+    assert rec_clamped.policy_adjustment == pytest.approx(-13.5)

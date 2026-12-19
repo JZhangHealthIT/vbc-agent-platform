@@ -66,16 +66,25 @@ def _make_borderline_paths(tmp_path: Path) -> ECQMReferencePaths:
 
 
 def test_frozen_rubric_is_immutable_and_hash_pinned() -> None:
+    assert FROZEN_ECQM_RUBRIC.rubric_version == "ecqm_rubric_v2_locked"
     assert set(FROZEN_ECQM_RUBRIC.locked_ecqm_allowlist) == LOCKED_ECQM_ALLOWLIST
     assert len(FROZEN_ECQM_RUBRIC.locked_ecqm_allowlist) == 7
     digest = ecqm_rubric_sha256()
+    old_v1_digest = "47728f28029cce208698a1c2546feaea0210b7661f9c717dd3e556a366942ff4"
+    expected_v2_digest = "1a8e236d1f26b53eab67aa73492a4d9fd0618290894ff910867ce44b10c3d872"
     assert len(digest) == 64
+    assert digest != old_v1_digest
+    assert digest == expected_v2_digest
     assert digest == ecqm_rubric_sha256(FROZEN_ECQM_RUBRIC)
 
     with pytest.raises(ValidationError):
         FROZEN_ECQM_RUBRIC.cms122_hba1c_control_max_pct = 12.0  # type: ignore[misc]
     with pytest.raises(ValidationError):
         FROZEN_ECQM_RUBRIC.cms165_systolic_bp_control_max_mmhg = 160.0  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        FROZEN_ECQM_RUBRIC.cms2_phq2_positive_min_score = 9.0  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        FROZEN_ECQM_RUBRIC.cms2_lookback_days = 999  # type: ignore[misc]
 
 
 def test_identical_inputs_produce_identical_ecqm_across_all_4_arms_and_repeats(

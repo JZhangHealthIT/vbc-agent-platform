@@ -282,6 +282,26 @@ class CanonicalPatientEpisode(SilverBaseModel):
         return _normalize_flags(value)
 
 
+class CanonicalMedication(SilverBaseModel):
+    """Silver canonical medication order/statement aligned with US Core MedicationRequest."""
+
+    medication_id: str = Field(..., min_length=1)
+    patient_id: str = Field(..., min_length=1)
+    encounter_id: str | None = None
+    resource_type: Literal["MedicationRequest", "MedicationStatement"] = "MedicationRequest"
+    status: str | None = None
+    intent: str | None = None
+    rxnorm_code: str | None = None
+    code_system: str | None = None
+    medication_name: str = Field(..., min_length=1)
+    dosage_text: str | None = None
+    authored_datetime: str | None = None
+    is_active: bool = False
+    source_system: str = Field(..., min_length=1)
+    source_file: str = Field(..., min_length=1)
+    source_record_hash: str = Field(..., min_length=64, max_length=64)
+
+
 class CanonicalPatientBundle(BaseModel):
     """Validated canonical records yielded for a single patient across Silver tables."""
 
@@ -291,6 +311,7 @@ class CanonicalPatientBundle(BaseModel):
     conditions: list[CanonicalCondition] = Field(default_factory=list)
     observations: list[CanonicalObservation] = Field(default_factory=list)
     encounters: list[CanonicalEncounter] = Field(default_factory=list)
+    medications: list[CanonicalMedication] = Field(default_factory=list)
     episode: CanonicalPatientEpisode
 
 
