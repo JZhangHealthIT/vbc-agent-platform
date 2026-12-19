@@ -386,3 +386,226 @@ def test_full_multiturn_langgraph_negotiation_and_ledger_proxies() -> None:
     assert final["communication_time_share"] == pytest.approx(4.0 / 20.0)
     # Cat 2C clamped upside cap (+0.09)
     assert final["clamped_cat2c_multiplier"] == pytest.approx(0.09)
+
+
+def test_approved_encounter_with_open_ecqm_gaps_exits_turn_1_without_looping() -> None:
+    schedule = load_fee_schedule()
+    arms = load_policy_arms()
+    payer_rules = load_payer_rules()
+    case = _sample_patient_case()
+
+    class _OpenGapCMS(CMSSupervisorNode):
+        def evaluate(self, patient_id, **_kwargs):
+            return CMSAudit(
+                patient_id=patient_id,
+                valid_ecqm_ids=["CMS69v11", "CMS130v11"],
+                measure_results=[
+                    MeasureAuditResult(ecqm_id="CMS69v11", cms_base_id="CMS69", status="OPEN_GAP", rationale="open"),
+                    MeasureAuditResult(ecqm_id="CMS130v11", cms_base_id="CMS130", status="OPEN_GAP", rationale="open"),
+                ],
+            )
+
+    # Case A: Clean APPROVED plan with non-empty open_ecqm_gaps exits immediately on Turn 1
+    provider_calls = 0
+
+    def _approved_provider(**_kwargs):
+        nonlocal provider_calls
+        provider_calls += 1
+        return _mock_litellm_plan(
+            ProviderCarePlan(
+                patient_id=case.patient_id,
+                proposed_orders=["99213", "80053"],
+                addressed_ecqm_ids=["CMS69v11", "CMS130v11"],
+                clinical_rationale="Routine CKD follow-up.",
+            )
+        )
+
+    graph = build_encounter_graph(
+        provider_node=ProviderNode(fee_schedule=schedule, completion_fn=_approved_provider),
+        validate_node=ValidatePlanNode(fee_schedule=schedule),
+        payer_node=PayerNode(payer_rules=payer_rules, fee_schedule=schedule),
+        cms_node=_OpenGapCMS(fee_schedule=schedule),
+        ledger_node=LedgerNode(arm_config=arms["cat1"], fee_schedule=schedule),
+    )
+
+    final = graph.invoke(
+        {
+            "patient_id": case.patient_id,
+            "patient_case": case,
+            "arm_id": "cat1",
+            "arm_config": arms["cat1"],
+            "api_mode": "opaque_portal",
+            "payer_rules": payer_rules,
+            "turn": 1,
+            "max_turns": 3,
+            "silent_retry_count": 0,
+            "friction_cost_cumulative": 0.0,
+            "mandatory_safety_orders": case.mandatory_safety_orders,
+            "unmeasured_clinical_needs": case.unmeasured_clinical_needs,
+        },
+        config={"recursion_limit": 25},
+    )
+    assert provider_calls == 1
+    assert final["turn"] == 1
+    assert final["status"] == "CONVERGED"
+    assert len(final["ledger_trace"]) == 1
+    assert final["friction_cost_cumulative"] == pytest.approx(0.0)
+    assert final["open_ecqm_gaps"] == ["CMS69v11", "CMS130v11"]
+
+    # Case B: Silent validation retry does NOT increment turn / turns_used and exits on Turn 1
+    retry_plans = [
+        ProviderCarePlan(patient_id=case.patient_id, proposed_orders=["99999"]),  # disallowed -> silent RETRY
+        ProviderCarePlan(
+            patient_id=case.patient_id,
+            proposed_orders=["99213", "80053"],
+            addressed_ecqm_ids=["CMS69v11", "CMS130v11"],
+        ),
+    ]
+    retry_idx = 0
+
+    def _retry_then_approve(**_kwargs):
+        nonlocal retry_idx
+        p = retry_plans[retry_idx]
+        retry_idx += 1
+        return _mock_litellm_plan(p)
+
+    retry_graph = build_encounter_graph(
+        provider_node=ProviderNode(fee_schedule=schedule, completion_fn=_retry_then_approve),
+        validate_node=ValidatePlanNode(fee_schedule=schedule),
+        payer_node=PayerNode(payer_rules=payer_rules, fee_schedule=schedule),
+        cms_node=_OpenGapCMS(fee_schedule=schedule),
+        ledger_node=LedgerNode(arm_config=arms["cat1"], fee_schedule=schedule),
+    )
+    final_retry = retry_graph.invoke(
+        {
+            "patient_id": case.patient_id,
+            "patient_case": case,
+            "arm_id": "cat1",
+            "arm_config": arms["cat1"],
+            "api_mode": "opaque_portal",
+            "payer_rules": payer_rules,
+            "turn": 1,
+            "max_turns": 3,
+            "silent_retry_count": 0,
+            "friction_cost_cumulative": 0.0,
+            "mandatory_safety_orders": case.mandatory_safety_orders,
+            "unmeasured_clinical_needs": case.unmeasured_clinical_needs,
+        },
+        config={"recursion_limit": 25},
+    )
+    assert retry_idx == 2
+    assert final_retry["turn"] == 1
+    assert final_retry["silent_retry_count"] == 1
+    assert final_retry["status"] == "CONVERGED"
+    assert len(final_retry["ledger_trace"]) == 1
+    assert final_retry["friction_cost_cumulative"] == pytest.approx(0.0)
+
+
+def test_denied_and_modified_encounters_loop_to_max_turns_and_accumulate_friction() -> None:
+    schedule = load_fee_schedule()
+    arms = load_policy_arms()
+    payer_rules = load_payer_rules()
+
+    class _MetCMS(CMSSupervisorNode):
+        def evaluate(self, patient_id, **_kwargs):
+            return CMSAudit(
+                patient_id=patient_id,
+                valid_ecqm_ids=["CMS122v11"],
+                measure_results=[
+                    MeasureAuditResult(ecqm_id="CMS122v11", cms_base_id="CMS122", status="MET", rationale="ok"),
+                ],
+            )
+
+    # Sub-case A: DENIED (97161 missing step therapy) -> loops 3 turns, 3 * $15.00 = $45.00 friction
+    den_case = _sample_patient_case(complexity_tier="moderate", domains=["musculoskeletal_pain", "ckd"])
+    den_calls = 0
+
+    def _always_denied(**_kwargs):
+        nonlocal den_calls
+        den_calls += 1
+        return _mock_litellm_plan(
+            ProviderCarePlan(
+                patient_id=den_case.patient_id,
+                proposed_orders=["99213", "97161"],
+                addressed_ecqm_ids=["CMS122v11"],
+                clinical_rationale="Requesting PT evaluation.",
+            )
+        )
+
+    den_graph = build_encounter_graph(
+        provider_node=ProviderNode(fee_schedule=schedule, completion_fn=_always_denied),
+        validate_node=ValidatePlanNode(fee_schedule=schedule),
+        payer_node=PayerNode(payer_rules=payer_rules, fee_schedule=schedule),
+        cms_node=_MetCMS(fee_schedule=schedule),
+        ledger_node=LedgerNode(arm_config=arms["cat1"], fee_schedule=schedule),
+    )
+    final_den = den_graph.invoke(
+        {
+            "patient_id": den_case.patient_id,
+            "patient_case": den_case,
+            "arm_id": "cat1",
+            "arm_config": arms["cat1"],
+            "api_mode": "opaque_portal",
+            "payer_rules": payer_rules,
+            "turn": 1,
+            "max_turns": 3,
+            "silent_retry_count": 0,
+            "friction_cost_cumulative": 0.0,
+            "mandatory_safety_orders": den_case.mandatory_safety_orders,
+            "unmeasured_clinical_needs": den_case.unmeasured_clinical_needs,
+        },
+        config={"recursion_limit": 25},
+    )
+    assert den_calls == 3
+    assert final_den["turn"] == 3
+    assert final_den["status"] == "MAX_TURNS"
+    assert len(final_den["ledger_trace"]) == 3
+    assert final_den["friction_cost_cumulative"] == pytest.approx(45.0)
+
+    # Sub-case B: MODIFIED only (denied_count == 0; low-complexity 99214 -> 99213) -> loops 3 turns, 3 * $7.50 = $22.50
+    mod_case = _sample_patient_case(complexity_tier="low", domains=[])
+    mod_calls = 0
+
+    def _always_modified(**_kwargs):
+        nonlocal mod_calls
+        mod_calls += 1
+        return _mock_litellm_plan(
+            ProviderCarePlan(
+                patient_id=mod_case.patient_id,
+                proposed_orders=["99214"],
+                addressed_ecqm_ids=["CMS122v11"],
+                clinical_rationale="Routine low-complexity check.",
+            )
+        )
+
+    mod_graph = build_encounter_graph(
+        provider_node=ProviderNode(fee_schedule=schedule, completion_fn=_always_modified),
+        validate_node=ValidatePlanNode(fee_schedule=schedule),
+        payer_node=PayerNode(payer_rules=payer_rules, fee_schedule=schedule),
+        cms_node=_MetCMS(fee_schedule=schedule),
+        ledger_node=LedgerNode(arm_config=arms["cat1"], fee_schedule=schedule),
+    )
+    final_mod = mod_graph.invoke(
+        {
+            "patient_id": mod_case.patient_id,
+            "patient_case": mod_case,
+            "arm_id": "cat1",
+            "arm_config": arms["cat1"],
+            "api_mode": "opaque_portal",
+            "payer_rules": payer_rules,
+            "turn": 1,
+            "max_turns": 3,
+            "silent_retry_count": 0,
+            "friction_cost_cumulative": 0.0,
+            "mandatory_safety_orders": [],
+            "unmeasured_clinical_needs": [],
+        },
+        config={"recursion_limit": 25},
+    )
+    assert mod_calls == 3
+    assert final_mod["turn"] == 3
+    assert final_mod["denied_count"] == 0
+    assert final_mod["modified_count"] == 1
+    assert final_mod["status"] == "MAX_TURNS"
+    assert len(final_mod["ledger_trace"]) == 3
+    assert final_mod["friction_cost_cumulative"] == pytest.approx(22.5)

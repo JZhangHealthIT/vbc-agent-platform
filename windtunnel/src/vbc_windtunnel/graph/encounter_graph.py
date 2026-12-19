@@ -5,7 +5,7 @@ State transitions:
     ValidatePlan --(RETRY, silent_retry_count <= 2)--> ProviderNode   [0 PA friction]
     ValidatePlan --(INVALID_PLAN, silent_retry_count > 2)--> TerminateInvalid -> FinalizeEncounter
     ValidatePlan --(VALID)--> PayerNode -> CMSSupervisorNode -> LedgerNode -> CheckConvergence
-    CheckConvergence --(converged OR turn >= max_turns OR provider_stop)--> FinalizeEncounter
+    CheckConvergence --(no DENIED/MODIFIED verdicts OR turn >= max_turns OR provider_stop)--> FinalizeEncounter
     CheckConvergence --(else)--> PrepareNextTurn -> ProviderNode
 """
 
@@ -108,13 +108,29 @@ def _route_after_validate(state: EncounterState) -> str:
     return "TerminateInvalid"
 
 
+def _needs_payer_renegotiation(state: EncounterState) -> bool:
+    """Return True only when PayerNode emitted at least one DENIED or MODIFIED verdict."""
+    if int(state.get("denied_count", 0)) > 0 or int(state.get("modified_count", 0)) > 0:
+        return True
+    payer_adj = state.get("payer_adjudication")
+    if payer_adj is not None:
+        line_items = (
+            payer_adj.get("line_items")
+            if isinstance(payer_adj, dict)
+            else getattr(payer_adj, "line_items", None)
+        ) or []
+        for item in line_items:
+            verdict = item.get("verdict") if isinstance(item, dict) else getattr(item, "verdict", None)
+            if verdict in {"DENIED", "MODIFIED"}:
+                return True
+    return False
+
+
 def _route_after_convergence(state: EncounterState) -> str:
-    denied = int(state.get("denied_count", 0))
-    open_gaps = list(state.get("open_ecqm_gaps") or [])
     turn = int(state.get("turn", 1))
     max_turns = int(state.get("max_turns", 3))
     provider_stop = bool(state.get("provider_stop", False))
-    if (denied == 0 and len(open_gaps) == 0) or turn >= max_turns or provider_stop:
+    if (not _needs_payer_renegotiation(state)) or turn >= max_turns or provider_stop:
         return "FinalizeEncounter"
     return "PrepareNextTurn"
 
@@ -127,11 +143,9 @@ def _terminate_invalid(state: EncounterState) -> dict[str, Any]:
 
 
 def _check_convergence(state: EncounterState) -> dict[str, Any]:
-    denied = int(state.get("denied_count", 0))
-    open_gaps = list(state.get("open_ecqm_gaps") or [])
     turn = int(state.get("turn", 1))
     max_turns = int(state.get("max_turns", 3))
-    if denied == 0 and len(open_gaps) == 0:
+    if not _needs_payer_renegotiation(state):
         return {"status": "CONVERGED"}
     if turn >= max_turns:
         return {"status": "MAX_TURNS"}
