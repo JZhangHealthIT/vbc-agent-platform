@@ -43,10 +43,20 @@ class EncounterState(TypedDict, total=False):
     violated_ecqm_ids: list[str]
     mandatory_safety_orders: list[str]
     unmeasured_clinical_needs: list[str]
+    prompt_mode: str
     provider_prompt_sha256: str
+    provider_arm_prompt_hash: str
     provider_user_prompt: str
+    provider_user_prompt_sha256: str
     provider_response_id: str | None
+    provider_prompt_tokens: int
+    provider_completion_tokens: int
     provider_total_tokens: int | None
+    provider_estimated_cost_usd: float
+    provider_call_count: int
+    llm_ecqm_assessments: list[Any]
+    rubric_sha256: str
+    llm_discrepancies: list[dict[str, Any]]
 
     plan_validation: Any
     plan_status: str
